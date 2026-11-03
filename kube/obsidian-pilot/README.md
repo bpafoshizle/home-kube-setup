@@ -21,6 +21,21 @@ workers subsequently showed no sessions. `pilot-values.yaml` has
 `maintenanceHold: true`; do not remove the hold and release an owner as routine
 maintenance. See [incident evidence/recovery boundary](STORAGE_INCIDENT_2026-11-01.md).
 
+On 2026-11-02, DSM readback was Healthy/Ready and the human explicitly approved
+a bounded unmounted diagnostic. Exact LUN/filesystem identity verified;
+`e2fsck -f -n` exited 0 through five passes, with journal replay intentionally
+skipped. Temporary session/credential record removed; all-worker release checked.
+This is not application consistency, a clean-stop proof or restart permission.
+Pilot remains offline; transport root cause and controlled state recovery are open.
+
+On 2026-11-03, separately approved `ro,noload` state inspection verified both
+Cortex markers. Both main/WAL/SHM sets passed integrity/foreign-key checks on
+private unswapped RAM copies with host SQLite 3.45.1; source hashes were unchanged.
+Mount/copies/session cleaned up, all-worker release rechecked, still 0/0. This is
+not pinned-runtime acceptance, complete recent-write survival, a real backup or
+permission to restart. Preserve an explicitly scoped encrypted NAS recovery
+capture before considering write-enabled recovery; do not call it a clean backup.
+
 Encrypted backup code now has synthetic local capture/restore/tamper/retention
 tests. No real backup, recovery key, destination PVC, controller or pilot restore
 exists. This does not resolve the storage incident or establish recovery safety.
@@ -149,6 +164,8 @@ force-delete, force-reschedule or physical-fencing test is authorized here.
 
 ```bash
 python3 -B kube/obsidian-pilot/test_storage.py
+python3 -B kube/obsidian-pilot/test_offline_check.py
+python3 -B kube/obsidian-pilot/test_state_inspection.py
 node --test kube/obsidian-pilot/guard.test.mjs
 node --test kube/obsidian-pilot/maintenance-release.test.mjs
 node --test kube/obsidian-pilot/backup-archive.test.mjs

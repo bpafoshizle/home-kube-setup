@@ -62,3 +62,147 @@ state. Cross-node transfer still requires the physical-fencing contract.
 
 Backup code and synthetic local tests may continue while offline. They are not
 evidence that the damaged/unreadable pilot state has been backed up or restored.
+
+## Read-only DSM follow-up — 2026-11-02
+
+The human established a browser session. Browser-harness successfully used the
+existing `https://lynott.local:5001/` DSM tab without bypassing a certificate
+warning or requesting credentials. No NAS configuration, tests, services or
+permissions were changed.
+
+- Storage Manager reports Storage Pool 1 and Volume 1 Healthy; the displayed
+  drives/cache are also Healthy. Volume 1 is Btrfs, approximately 40.33% used.
+- SAN Manager reports `obsidian-pilot-cortex` LUN Healthy (5 GB allocated) and the
+  expected target IQN Ready, CHAP enabled, Multiple Sessions disabled. These are
+  NAS-side status observations, not client ext4 integrity or end-to-end I/O proof.
+- The single SAN warning is the **expected 2026-10-29 missing-CHAP rejection**
+  from the deliberate unauthenticated probe. No new incident-specific transport
+  error was shown in that SAN log view.
+- General system logs show failed email delivery (server response 401) on
+  2026-11-01 at displayed local times 01:00:41, 01:16:41 and 01:36:42. Notification
+  delivery therefore cannot be assumed to work. This is not evidence that email
+  failure caused the iSCSI outage; notification repair is outside this pilot.
+- The displayed General history shows the last boot entry on 2026-10-25, not at
+  the incident time. No incident-time NAS restart/network event was visible in
+  the inspected history. This is not an exhaustive event/transport audit, and
+  local DSM timestamps have not been normalized to UTC.
+- Cluster readback still reports Deployment 0/0. No reconnect, mount, filesystem
+  check/repair, replacement release or application restart was attempted.
+
+NAS health readback does not resolve the earlier EIO or establish clean shutdown.
+The next proposed exceptional diagnostic is a separately confirmed, bounded
+same-worker connection to the independently reverified LUN, **unmounted**
+`e2fsck -f -n`, then session release. No journal replay, repair, filesystem mount
+or application restart is included; findings must be reviewed first.
+
+### Explicitly approved unmounted diagnostic — completed 2026-11-02
+
+After the read-only DSM inspection, the human explicitly selected **“Run
+read-only check”**: reconnect on bletchley002 only, verify exact identity, run
+unmounted `e2fsck -f -n`, then disconnect. No repair/mount/journal replay or
+application restart was included. This is exceptional diagnostic approval, not
+a successful clean-stop proof or routine maintenance release.
+
+Added a guarded local orchestrator `check-offline-cortex.py` and host diagnostic
+`ansible/files/check-obsidian-pilot-cortex-offline.py`. Before and after the check,
+all four workers verified stable IQNs, no iSCSI sessions and no pilot mounts;
+cluster checks verified replicas zero, retained pre-mount gate, no active claim
+consumer, exact bound PV/portal/LUN and healthy same selected worker. Diagnostics
+used protected CHAP input over stdin, not secret-valued command arguments.
+
+Initial preflight attempts refused rather than ignoring unreadable zombie-process
+mount namespaces or overwriting pre-existing records. Inspection established that
+the unreadable namespaces belonged to exited zombie processes; the scanner now
+skips only EINVAL with proven zombie/dead status, never unreadable live namespaces.
+Two existing manual root-owned 0600 **IPv6 discovery records without CHAP** were
+also found. They were preserved byte-for-byte. The temporary IPv4 record format
+differs from discovery records (optional TPGT); the first narrowly scoped creation
+attempt refused before login and cleaned up its own record. Neither refused
+attempt is filesystem-check evidence.
+
+The completed run verified **5 GiB**, exact serial/LUN UUID
+`9a583351-01a2-45f5-abed-b38a476594dd`, ext4 UUID
+`256f8624-4e9c-45eb-95de-9103c3c955fe`, no partition children/holders and no mounts
+across live process namespaces. Result:
+
+- `e2fsck -f -n`: **exit 0**, all five passes observed.
+- No uncorrected-error/operational-error flag, I/O-error mention or journal
+  checksum-error mention in the bounded diagnostic report.
+- **Journal replay intentionally skipped**. This is not a repaired/replayed
+  filesystem, SQLite/authorization integrity check, application-state acceptance
+  or proof that acknowledged data survived the interruption.
+- Temporary session and IPv4 credential record removed; pre-existing other-portal
+  records unchanged. All four workers again passed no-session/no-pilot-mount checks.
+- Deployment remains **0/0**, no owner released, no filesystem mounted or service
+  restarted. Transport failure root cause remains unproven.
+
+Sanitized diagnostic digest:
+`0f1cb5cd30991ab0bc0d72038ba8e78c23a6cc56f24d3bf47601ce79ad914f3a`.
+Raw filesystem output was withheld; no note/credential content was printed.
+
+Reproduction requires fresh explicit diagnostic approval, the protected local
+pilot CHAP file, SSH privileges and the intended Kubernetes context:
+
+```bash
+python3 -B kube/obsidian-pilot/check-offline-cortex.py --authorized-read-only-check
+```
+
+This command is not a repair, owner-release, mount or application-restart path.
+Next recovery scope must separately address controlled file/state readback and
+SQLite consistency, including any pending WAL/journal recovery, before considering
+a new owner. Do not use this exit-0 diagnostic as permission to lift the hold.
+
+### Explicitly approved read-only state inspection — completed 2026-11-03
+
+The human separately approved a read-only, no-journal-replay mount to inspect
+saved state and SQLite consistency, without application restart. The same guarded
+all-worker/cluster preflight was repeated; the exact LUN/serial/ext4 identity
+matched, with no consumers, sessions, mounts or holders before connection.
+
+The selected worker's temporary device was made block-read-only, then mounted
+`ro,noload,nodev,nosuid,noexec` at a fresh private diagnostic mountpoint. Actual
+mountinfo verified ext4, exact device major/minor, read-only flags and no-recovery
+option. This was not a writable/recovery mount or a repair. Both the storage
+identity and bootstrapped Cortex identity markers were readable and matched.
+
+For SQLite, **six original files** (main/WAL/SHM for both `index.db` and `oauth.db`)
+were copied to a private, bounded tmpfs directory; no active swap was present.
+No worker-local durable database, application container/server or fallback state
+was created. Only the copies were opened by SQLite; no source checkpoint or
+authorization/session activation occurred. On host SQLite **3.45.1**:
+
+- `index.db`: integrity check completed, **OK**; foreign-key check **OK**.
+- `oauth.db`: integrity check completed, **OK**; foreign-key check **OK**.
+- Source file metadata and SHA-256 hashes were rechecked after the copy checks;
+  all original DB/companion bytes remained unchanged. Markers were verified again.
+- The exact diagnostic mount was normally unmounted (no force/lazy unmount), RAM
+  copies/directories removed, temporary session/IPv4 credential record removed,
+  and pre-existing other-portal records preserved byte-for-byte.
+- All four workers again passed no-session/no-pilot-mount checks. Deployment
+  remains **0/0**, owner gate retained; no application restart or release occurred.
+
+These results establish readable saved state and limited structural consistency of
+the RAM copies. They do **not** prove all acknowledged writes survived, original
+ext4 journal/WAL recovery is complete, revocation/session semantics are safe,
+full-text freshness is correct, or the pinned Cortex SQLite **3.53.4** runtime has
+accepted the recovered state. The transport root cause is still unknown.
+
+Implementation: the offline orchestrator now accepts a **separate** explicit
+`--authorized-state-inspection` mode and invokes
+`ansible/files/inspect-obsidian-pilot-cortex-state.py` only through the same
+guarded connection/cleanup lifecycle. Default fsck mode still never mounts.
+Synthetic tests cover pending-WAL copying, source preservation, corrupt versus
+unsupported SQLite features, unsafe paths/markers, read-only mount command policy
+and cleanup after a simulated inspection failure. Reproduction needs fresh
+explicit approval, not merely possession of the flag:
+
+```bash
+python3 -B kube/obsidian-pilot/check-offline-cortex.py --authorized-state-inspection
+```
+
+No real backup exists yet. Before a write-enabled recovery restart, preserve an
+encrypted NAS-side **crash-consistent recovery capture** of the stopped state,
+with an independently recoverable key and an explicit exceptional capture scope.
+Do not count that as an orderly two-application weekly backup, silently bypass the
+normal missing-clean-stop refusal, activate old authorization state or infer
+restart permission from this read-only inspection.
