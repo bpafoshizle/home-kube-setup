@@ -10,6 +10,14 @@ readback passed after scale-to-zero. No repair/remount/reinitialization was
 attempted. See [incident record](../../kube/obsidian-pilot/STORAGE_INCIDENT_2026-11-01.md)
 before using the historical initialization/deployment evidence below.
 
+**2026-11-07:** one explicitly approved crash-consistent logical recovery capture
+was authenticated, extracted in RAM and matched to all source files before
+publication on separate Retain NFS PVC `recovery-captures`. 131 files, 100 visible
+synthetic notes; all temporary source mounts/sessions released, original source
+PV options restored. No additional LUN or app restart. See
+[capture/key-recovery evidence](../../kube/obsidian-pilot/RECOVERY_CAPTURE_2026-11-07.md).
+This is not a clean weekly backup, raw LUN/journal snapshot or runnable restore.
+
 ## Provisioned resources and readback
 
 | Item | Observed value |

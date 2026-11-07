@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {randomBytes, createCipheriv} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
-import {createBackup, verifyArchive} from './backup-archive.mjs';
+import {createBackup, createRecoveryCapture, verifyArchive} from './backup-archive.mjs';
 
 async function fixture(t) {
   const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'pilot-backup-test-')));
@@ -32,6 +32,46 @@ async function fixture(t) {
 async function generations(destination) {
   return (await fs.readdir(destination)).filter(name => name.startsWith('backup-')).sort();
 }
+
+test('exceptional captures are authenticated crash-recovery records and never prune', async t => {
+  const {options} = await fixture(t);
+  for (let index = 0; index < 3; index++) {
+    const receipt = await createRecoveryCapture(options);
+    assert.equal(receipt.captureKind, 'crash-recovery');
+    const archive = path.join(options.destination, receipt.generation, 'bundle.enc');
+    await verifyArchive(archive, options.key, {...options, captureKind: 'crash-recovery'});
+    await assert.rejects(verifyArchive(archive, options.key, {...options, captureKind: 'orderly'}));
+  }
+  assert.equal((await generations(options.destination)).length, 3);
+});
+
+test('failed independent extraction/source guard prevents publication', async t => {
+  const {options} = await fixture(t);
+  await assert.rejects(createRecoveryCapture({...options, verifyCapture: async () => { throw Error('synthetic-check-failure'); }}));
+  assert.deepEqual(await generations(options.destination), []);
+  let checks = 0;
+  await assert.rejects(createRecoveryCapture({...options, sourceCheck: async () => {
+    if (++checks === 2) throw Error('synthetic-source-loss');
+  }}));
+  assert.deepEqual(await generations(options.destination), []);
+});
+
+test('only independently attested empty Cortex lost+found can use metadata-only traversal', async t => {
+  const {base, options} = await fixture(t);
+  const directory = path.join(options.roots.cortex, 'lost+found');
+  await fs.mkdir(directory, {mode: 0o700});
+  const info = await fs.lstat(directory, {bigint: true});
+  const proof = {path: directory, empty: true, ownerUID: Number(info.uid),
+    stamp: [info.dev, info.ino, info.mode, info.nlink, info.size, info.mtimeNs, info.ctimeNs].map(String)};
+  const receipt = await createRecoveryCapture({...options, emptyDirectoryProofs: [proof]});
+  const output = path.join(base, 'proof-restore');
+  await verifyArchive(path.join(options.destination, receipt.generation, 'bundle.enc'), options.key, options, output);
+  assert.deepEqual(await fs.readdir(path.join(output, 'cortex/lost+found')), []);
+  await fs.writeFile(path.join(directory, 'changed'), 'synthetic', {mode: 0o600});
+  await assert.rejects(createRecoveryCapture({...options, emptyDirectoryProofs: [proof]}));
+  await assert.rejects(createRecoveryCapture({...options, emptyDirectoryProofs: [{...proof, path: options.roots.vault}]}));
+  assert.equal((await generations(options.destination)).length, 1);
+});
 
 test('encrypted full-root capture authenticates, verifies and restores exact data/modes', async t => {
   const {base, body, options} = await fixture(t);

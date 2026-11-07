@@ -56,8 +56,14 @@ function overlaps(a, b) { return a === b || a.startsWith(b + path.sep) || b.star
 function stamp(info) {
   return [info.dev, info.ino, info.mode, info.nlink, info.size, info.mtimeNs, info.ctimeNs].map(String);
 }
-async function inventory(roots) {
+async function inventory(roots, emptyDirectoryProofs = []) {
   const entries = [];
+  demand(Array.isArray(emptyDirectoryProofs) && emptyDirectoryProofs.length <= 1);
+  const proofs = new Map(emptyDirectoryProofs.map(proof => {
+    demand(proof.path === roots.cortex + '/lost+found' && proof.empty === true && Array.isArray(proof.stamp));
+    return [proof.path, proof];
+  }));
+  let usedProofs = 0;
   let total = 0;
   async function walk(source, relative) {
     safePath(relative);
@@ -68,15 +74,21 @@ async function inventory(roots) {
     demand(Number.isSafeInteger(size) && size >= 0 && total <= MAX_BYTES && entries.length < MAX_ENTRIES);
     entries.push({source, path: relative, kind: info.isDirectory() ? 'directory' : 'file',
       mode: Number(info.mode & 0o777n), size, stamp: stamp(info)});
-    if (info.isDirectory()) for (const name of (await fs.readdir(source)).sort()) {
+    if (proofs.has(source)) {
+      const proof = proofs.get(source);
+      demand(info.isDirectory() && info.nlink === 2n && Number(info.uid) === proof.ownerUID &&
+        JSON.stringify(stamp(info)) === JSON.stringify(proof.stamp));
+      usedProofs++;
+    } else if (info.isDirectory()) for (const name of (await fs.readdir(source)).sort()) {
       await walk(path.join(source, name), relative + '/' + name);
     }
   }
   for (const root of ROOTS) await walk(roots[root], root);
+  demand(usedProofs === proofs.size);
   return entries;
 }
-async function* records(roots, metadata) {
-  const plan = await inventory(roots);
+async function* records(roots, metadata, emptyDirectoryProofs) {
+  const plan = await inventory(roots, emptyDirectoryProofs);
   const summary = digest();
   let files = 0;
   let bytes = 0;
@@ -106,7 +118,7 @@ async function* records(roots, metadata) {
       bytes += copied;
     } finally { await fd.close(); }
   }
-  demand(JSON.stringify(await inventory(roots)) === JSON.stringify(plan));
+  demand(JSON.stringify(await inventory(roots, emptyDirectoryProofs)) === JSON.stringify(plan));
   yield line({kind: 'complete', files, bytes, entries: plan.length, inventorySHA256: summary.digest('hex')});
 }
 
@@ -138,7 +150,8 @@ async function scan(stream, output, expected) {
       demand(record && !complete);
       if (!begin) {
         demand(record.kind === 'begin' && record.version === 1 &&
-          record.vault === expected.vault && record.transactionID === expected.transactionID);
+          record.vault === expected.vault && record.transactionID === expected.transactionID &&
+          (expected.captureKind === undefined || record.captureKind === expected.captureKind));
         begin = record;
       } else if (record.kind === 'directory' || record.kind === 'file') {
         demand(!active && names.size < MAX_ENTRIES);
@@ -235,7 +248,7 @@ async function verifyArchiveInternal(archive, key, expected, output) {
   } finally { await fd.close(); }
 }
 
-async function seal(file, roots, key, metadata) {
+async function seal(file, roots, key, metadata, emptyDirectoryProofs) {
   demand(Buffer.isBuffer(key) && key.length === 32);
   const fd = await fs.open(file, 'wx', 0o600);
   try {
@@ -244,7 +257,7 @@ async function seal(file, roots, key, metadata) {
     const cipher = createCipheriv('aes-256-gcm', key, prefix.subarray(MAGIC.length));
     cipher.setAAD(prefix);
     let position = prefix.length;
-    await pipeline(Readable.from(records(roots, metadata)), createGzip(), cipher,
+    await pipeline(Readable.from(records(roots, metadata, emptyDirectoryProofs)), createGzip(), cipher,
       new Writable({write(chunk, _encoding, done) {
         writeBytes(fd, chunk, position).then(count => { position += count; done(); }, done);
       }}));
@@ -253,9 +266,12 @@ async function seal(file, roots, key, metadata) {
   } finally { await fd.close(); }
 }
 
-async function createBackupInternal({destination, roots, key, vault, transactionID, keep = 2}) {
+async function createBackupInternal({destination, roots, key, vault, transactionID, keep = 2, captureKind, prune,
+  sourceCheck = async () => {}, verifyCapture = async () => {}, emptyDirectoryProofs = []}) {
   demand(typeof vault === 'string' && vault.length > 0 && typeof transactionID === 'string' && transactionID.length > 0 &&
-    Number.isSafeInteger(keep) && keep >= 2 && keep <= 100 && Object.keys(roots).sort().join() === ROOTS.join());
+    Number.isSafeInteger(keep) && keep >= 2 && keep <= 100 && Object.keys(roots).sort().join() === ROOTS.join() &&
+    ['orderly', 'crash-recovery'].includes(captureKind) && prune === (captureKind === 'orderly') &&
+    typeof sourceCheck === 'function' && typeof verifyCapture === 'function');
   await realDirectory(destination);
   const destinationInfo = await fs.stat(destination);
   demand((destinationInfo.mode & 0o077) === 0 && destinationInfo.uid === process.getuid());
@@ -275,9 +291,12 @@ async function createBackupInternal({destination, roots, key, vault, transaction
     const generation = `backup-${createdAt}-${randomUUID()}`;
     const temporary = path.join(destination, '.incomplete-' + generation);
     await fs.mkdir(temporary, {mode: 0o700});
-    const metadata = {vault, transactionID};
-    await seal(path.join(temporary, 'bundle.enc'), roots, key, metadata);
+    const metadata = {vault, transactionID, captureKind};
+    await sourceCheck();
+    await seal(path.join(temporary, 'bundle.enc'), roots, key, metadata, emptyDirectoryProofs);
     const verified = await verifyArchive(path.join(temporary, 'bundle.enc'), key, metadata);
+    await verifyCapture(path.join(temporary, 'bundle.enc'), metadata, verified);
+    await sourceCheck();
     const receipt = {version: 1, generation, ...metadata, ...verified};
     const receiptFile = await fs.open(path.join(temporary, 'receipt.json'), 'wx', 0o600);
     try { await receiptFile.writeFile(JSON.stringify(receipt)); await receiptFile.sync(); }
@@ -285,6 +304,9 @@ async function createBackupInternal({destination, roots, key, vault, transaction
     await syncDirectory(temporary);
     await fs.rename(temporary, path.join(destination, generation));
     await syncDirectory(destination);
+    // Exceptional recovery captures are not weekly successes. Never prune any
+    // generation in this path or silently promote it to an orderly backup.
+    if (!prune) return receipt;
 
     // Verify ALL published generations before pruning ANY. Corrupt/unknown old
     // receipts, wrong keys or interrupted reads preserve every existing backup.
@@ -295,7 +317,8 @@ async function createBackupInternal({destination, roots, key, vault, transaction
       const receiptPath = path.join(directory, 'receipt.json');
       demand((await fs.lstat(receiptPath)).isFile());
       const old = JSON.parse(await fs.readFile(receiptPath, 'utf8'));
-      demand(old.version === 1 && old.generation === name && old.vault === vault);
+      demand(old.version === 1 && old.generation === name && old.vault === vault &&
+        (old.captureKind === undefined || old.captureKind === 'orderly'));
       const result = await verifyArchive(path.join(directory, 'bundle.enc'), key, old);
       demand(result.inventorySHA256 === old.inventorySHA256);
     }
@@ -329,6 +352,11 @@ function sanitized(error) {
 export async function verifyArchive(...args) {
   try { return await verifyArchiveInternal(...args); } catch (error) { throw sanitized(error); }
 }
-export async function createBackup(...args) {
-  try { return await createBackupInternal(...args); } catch (error) { throw sanitized(error); }
+export async function createBackup(options) {
+  try { return await createBackupInternal({...options, captureKind: 'orderly', prune: true, emptyDirectoryProofs: []}); }
+  catch (error) { throw sanitized(error); }
+}
+export async function createRecoveryCapture(options) {
+  try { return await createBackupInternal({...options, captureKind: 'crash-recovery', prune: false}); }
+  catch (error) { throw sanitized(error); }
 }

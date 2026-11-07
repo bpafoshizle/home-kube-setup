@@ -1,13 +1,18 @@
 # Backup/recovery implementation boundary
 
-Implementation in progress: the archive core and release policy have synthetic
-local tests. **No live backup job, real-data archive, recovery key, destination
-PVC, pilot restore or maintenance controller has been created or run.** The approved contract is
+Implementation in progress: an explicitly approved exceptional recovery Job
+captured real stopped state on **2026-11-07**. See
+[artifact and full evidence](RECOVERY_CAPTURE_2026-11-07.md). It is **crash-consistent,
+not a clean weekly backup or runnable restore**. A protected independent key and
+separate Retain NAS destination exist; no weekly maintenance controller, schedule
+or pilot application restore has been implemented. The approved contract is
 [storage/recovery issue 70](https://github.com/bpafoshizle/home-kube-setup/issues/70#issuecomment-6254996127).
 
-The pilot is currently **offline after a real storage I/O failure**; see the
+The pilot is still **offline after a real storage I/O failure**; see the
 [2026-11-01 incident](STORAGE_INCIDENT_2026-11-01.md). Missing clean-stop proof
 blocks ordinary maintenance releases. Backup automation is not recovery authority.
+The separately approved recovery capture did not override that ordinary policy
+or authorize application restart, journal replay, repair or old-auth activation.
 
 ## Required capture
 
@@ -97,10 +102,10 @@ success cannot establish real-world fencing or runtime backup acceptance.
 
 ## Encrypted archive core (local qualification only)
 
-`backup-archive.mjs` exports `createBackup` and `verifyArchive`, with no CLI,
+`backup-archive.mjs` exports `createBackup`, `createRecoveryCapture` and `verifyArchive`, with no CLI,
 Kubernetes access, automatic ownership release or default live paths. Callers must
 first establish stopped applications, verified roots/mounts and exclusive ownership.
-The future capture Pod must also independently verify mount/state guards. Unit
+The exceptional capture Pod independently verified mount/state guards. Unit
 tests use only disposable local synthetic directories and ephemeral test keys.
 
 - Captures all files/directories under exactly four separate roots: `vault`,
@@ -127,16 +132,37 @@ tests use only disposable local synthetic directories and ephemeral test keys.
   failure or backwards clock blocks pruning. Failed/incomplete generations do not
   count. Only exact known generation paths/files can be removed, never broad paths.
 
+The exceptional `createRecoveryCapture` seals `captureKind: crash-recovery`, never
+prunes generations and does not count toward clean weekly retention. Independent
+extraction and source checks can run **before atomic publication**. Only this API
+accepts a narrowly attested empty `cortex/lost+found` traversal: an independent
+root-side read must establish emptiness on the read-only filesystem and bind
+exact metadata/owner to the transaction. Changes refuse capture; no arbitrary
+directory, EACCES fallback or application-state omission is permitted. Normal
+`createBackup` ignores that override and always seals the orderly classification.
+
+`capture-recovery.py` requires fresh explicit exceptional approval, all-worker and
+cluster preflight, a non-stealable unique transaction, UID-tested gates, transient
+source `ro,noload` PV options, independent actual device/mount proof and positive
+capture-container exits. It never starts apps or calls the normal maintenance
+release policy. On failure, leave the source hold/lease for investigation; never
+automatically retry an active/failed Job. The operator may explicitly continue an
+identified **preparation-only** refusal only while no Job/ConfigMap/source mount
+has existed and exact original lease UID/holder/source policy match. This is not
+permission to steal an expired lease or bypass an uncertain running owner.
+
 ### Recovery format v1
 
 This is a versioned application archive container, not tar/age/OpenSSL format.
 Keep this decoder and its Node source/runtime available independently of the
-cluster alongside key recovery instructions. No standalone CLI/key-delivery path
-has been implemented yet; this is not secure recovery acceptance.
+cluster alongside key recovery instructions. Capture-key stdin delivery, private
+local recovery copy and scoped Secret comparison were verified. Human independent
+key escrow and the complete recovery workflow are not yet acceptance evidence.
 
 Binary framing: ASCII `PILOTBACKUP001\n`, 12 nonce bytes, AES-256-GCM ciphertext,
 16 tag bytes. The complete prefix is authenticated additional data. Plaintext is
-gzip-compressed UTF-8 JSON Lines: a version/vault/transaction `begin`, then sorted
+gzip-compressed UTF-8 JSON Lines: a version/vault/transaction `begin`
+(`captureKind` is authenticated in newly produced archives), then sorted
 `directory` or `file` headers (relative root-prefixed path, mode, size); file bytes
 are bounded base64 `chunk` records followed by an `end` SHA-256. A final `complete`
 record gives counts and a SHA-256 over ordered header/end records. No filenames,

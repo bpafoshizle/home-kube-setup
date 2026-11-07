@@ -7,6 +7,14 @@ Those contracts control over older research proposals.
 
 ## Current outcome (2026-11-01): offline, storage recovery hold
 
+**2026-11-07 supplement:** an expressly approved encrypted crash-consistent
+recovery capture now preserves all four logical roots on separate Retain NAS
+storage, with verified decryption/RAM extraction/source hashes (131 files, 100
+visible notes). Key protected independently outside NAS; human escrow unverified.
+Capture objects/mounts/sessions cleaned up; application still 0/0. No restart,
+repair, clean weekly backup or runnable restore acceptance. See
+[artifact/evidence](../../kube/obsidian-pilot/RECOVERY_CAPTURE_2026-11-07.md).
+
 Fresh inventory found Cortex startup refusal with EIO on its mounted state. The
 pilot was scaled to zero; no clean-stop proof or replacement release was granted.
 All eligible workers subsequently had no sessions. No filesystem repair, remount,

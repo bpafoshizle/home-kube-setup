@@ -12,7 +12,22 @@ including its internal iscsiadm argv behavior. That finding is no longer a
 blocker. Our own commands still must not contain secret values. Existing storage
 may be used through explicit single-owner release; never repeat initialization.
 
-## Current status (2026-11-01): offline storage incident
+## Current status (2026-11-07): offline, recovery capture verified
+
+An explicitly approved **crash-consistent logical recovery capture** now exists on
+separate Retain Synology NFS storage: **131 files / 4547349 plaintext bytes**, all
+100 visible synthetic notes. Full authentication, RAM-only extraction and source
+tree hashes matched before publication; sources unchanged. Temporary capture
+objects, mounts/sessions and plaintext copies were removed; source PV options
+restored. The independent key is protected outside the NAS; human escrow remains
+unattested. See [capture artifact/evidence](RECOVERY_CAPTURE_2026-11-07.md).
+
+**Pilot remains 0/0.** This is not a clean weekly backup, raw LUN/journal image,
+runnable restore proof or restart permission. Weekly controller/retention and
+controlled application recovery remain incomplete. Do not lift the hold or reuse
+an old Pod grant. The earlier incident and investigation below remain historical.
+
+## Storage incident and read-only investigation
 
 Cortex state reads returned EIO while its ext4 mount/metadata remained visible;
 the guard correctly refused startup. The pilot was orderly scaled to zero. No
@@ -36,9 +51,9 @@ not pinned-runtime acceptance, complete recent-write survival, a real backup or
 permission to restart. Preserve an explicitly scoped encrypted NAS recovery
 capture before considering write-enabled recovery; do not call it a clean backup.
 
-Encrypted backup code now has synthetic local capture/restore/tamper/retention
-tests. No real backup, recovery key, destination PVC, controller or pilot restore
-exists. This does not resolve the storage incident or establish recovery safety.
+Encrypted backup code has local capture/restore/tamper/retention tests and the
+exceptional real-data capture above. No weekly controller or runnable pilot
+restore exists. This does not resolve the incident or establish restart safety.
 
 ## Historical deployed checkpoint (2026-10-29)
 
@@ -166,6 +181,7 @@ force-delete, force-reschedule or physical-fencing test is authorized here.
 python3 -B kube/obsidian-pilot/test_storage.py
 python3 -B kube/obsidian-pilot/test_offline_check.py
 python3 -B kube/obsidian-pilot/test_state_inspection.py
+python3 -B kube/obsidian-pilot/test_recovery_capture.py
 node --test kube/obsidian-pilot/guard.test.mjs
 node --test kube/obsidian-pilot/maintenance-release.test.mjs
 node --test kube/obsidian-pilot/backup-archive.test.mjs
@@ -213,9 +229,10 @@ See the implementation ticket for evidence; smoke success is not pilot acceptanc
 The human approved bounded same-healthy-worker backup maintenance releases on
 2026-10-31; no cross-node failover or forced release. See
 [backup/recovery implementation boundary](BACKUP_RECOVERY.md). A tested pure
-release-policy and archive-core component exist, but no maintenance controller/permissions,
-archive, key, destination PVC or restore has been deployed. The existing release
-workflow remains operator-controlled until the adapter is implemented/qualified.
+release-policy and archive core exist. The exceptional capture has a separate
+Retain destination/key and no automatic release/controller authority; it never
+counts as a clean weekly backup. The existing application release workflow remains
+operator-controlled until normal maintenance is implemented/qualified.
 
 ## Subsequent NFS and database bootstrap work
 
