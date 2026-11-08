@@ -5,6 +5,10 @@ The [implementation ticket](https://github.com/bpafoshizle/home-kube-setup/issue
 and its linked approved contracts control. No existing human database, settings,
 credentials or vault may be reused or changed.
 
+**New session:** start with [the saved handoff](HANDOFF.md) and the execution map's
+current checkpoint. Controlled same-worker recovery has been approved as the next
+step, but has not started; publication history must also be reconciled safely.
+
 Ext4 initialization, static Retain binding and the first Kubernetes storage
 diagnostic completed. The human subsequently
 [accepted standard kubelet CHAP handling](https://github.com/bpafoshizle/home-kube-setup/issues/84#issuecomment-6502567555),
