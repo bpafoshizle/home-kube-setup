@@ -14,6 +14,13 @@ blocks ordinary maintenance releases. Backup automation is not recovery authorit
 The separately approved recovery capture did not override that ordinary policy
 or authorize application restart, journal replay, repair or old-auth activation.
 
+The later separately approved [original-state recovery stage](ORIGINAL_RECOVERY_2026-11-08.md)
+has now completed: normal ext4 recovery mount, original SQLite 3.53.4 WAL
+checkpoint/reopen checks, empty persisted OAuth tables, unchanged vault/LiveSync
+state and exact helper cleanup. Applications remain zero/offline pending sync
+reconciliation review. This does not create a clean-stop proof for the failed
+owner, a clean weekly backup, runnable restore or automatic restart authority.
+
 ## Required capture
 
 - Stop both applications and positively observe clean actual-container exits.

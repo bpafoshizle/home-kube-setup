@@ -6,8 +6,9 @@ and its linked approved contracts control. No existing human database, settings,
 credentials or vault may be reused or changed.
 
 **New session:** start with [the saved handoff](HANDOFF.md) and the execution map's
-current checkpoint. Controlled same-worker recovery has been approved as the next
-step, but has not started; publication history must also be reconciled safely.
+current checkpoint. The approved first original-state recovery stage completed;
+application restart still awaits sync reconciliation review and fresh exact-owner
+checks. Publication history must also be reconciled safely.
 
 Ext4 initialization, static Retain binding and the first Kubernetes storage
 diagnostic completed. The human subsequently
@@ -16,7 +17,13 @@ including its internal iscsiadm argv behavior. That finding is no longer a
 blocker. Our own commands still must not contain secret values. Existing storage
 may be used through explicit single-owner release; never repeat initialization.
 
-## Current status (2026-11-07): offline, recovery capture verified
+## Current status (2026-11-08): original-state recovery passed, app offline
+
+[Controlled original-state recovery](ORIGINAL_RECOVERY_2026-11-08.md) completed on
+one exact helper UID on `bletchley002`: normal ext4 recovery mount, source-tree
+comparison, original SQLite 3.53.4 integrity/WAL-checkpoint/reopen checks, empty
+OAuth tables and unchanged vault/LiveSync state. Helper/lease cleanup and fresh
+all-worker idle checks passed. Neither application has restarted; the hold remains.
 
 An explicitly approved **crash-consistent logical recovery capture** now exists on
 separate Retain Synology NFS storage: **131 files / 4547349 plaintext bytes**, all
@@ -27,8 +34,8 @@ restored. The independent key is protected outside the NAS; human escrow remains
 unattested. See [capture artifact/evidence](RECOVERY_CAPTURE_2026-11-07.md).
 
 **Pilot remains 0/0.** This is not a clean weekly backup, raw LUN/journal image,
-runnable restore proof or restart permission. Weekly controller/retention and
-controlled application recovery remain incomplete. Do not lift the hold or reuse
+runnable restore proof or independent restart permission. Weekly controller/retention
+and controlled application restart remain incomplete. Do not lift the hold or reuse
 an old Pod grant. The earlier incident and investigation below remain historical.
 
 ## Storage incident and read-only investigation

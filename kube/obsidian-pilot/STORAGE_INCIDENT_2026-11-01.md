@@ -2,6 +2,13 @@
 
 ## Current disposition
 
+**2026-11-08 update:** the separately approved first
+[original-state recovery stage](ORIGINAL_RECOVERY_2026-11-08.md) passed on the same
+worker (normal ext4 recovery mount and pinned original SQLite WAL/checkpoint/reopen
+checks). Applications remain offline, with sync reconciliation and exact application
+release still pending. Root cause remains unknown; no original clean-stop proof
+was fabricated. The incident/read-only chronology below is historical.
+
 **Offline, not accepted, no replacement owner released.** The Deployment was
 scaled from one replica to zero using a resourceVersion-tested patch. The Pod is
 gone; Deployment readback is 0/0. `pilot-values.yaml` now carries an explicit
