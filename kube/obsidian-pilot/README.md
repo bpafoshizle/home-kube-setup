@@ -6,9 +6,9 @@ and its linked approved contracts control. No existing human database, settings,
 credentials or vault may be reused or changed.
 
 **New session:** start with [the saved handoff](HANDOFF.md) and the execution map's
-current checkpoint. The approved first original-state recovery stage completed;
-application restart still awaits sync reconciliation review and fresh exact-owner
-checks. Publication history must also be reconciled safely.
+current checkpoint. The approved controlled restart completed: both applications
+run, private Cortex access is read-only, and 100 exact note reads/FTS checks passed.
+Publication history must still be reconciled safely.
 
 Ext4 initialization, static Retain binding and the first Kubernetes storage
 diagnostic completed. The human subsequently
@@ -17,13 +17,25 @@ including its internal iscsiadm argv behavior. That finding is no longer a
 blocker. Our own commands still must not contain secret values. Existing storage
 may be used through explicit single-owner release; never repeat initialization.
 
-## Current status (2026-11-08): original-state recovery passed, app offline
+## Current status (2026-11-08): recovered, private read-only access online
+
+[Application restart evidence](APPLICATION_RESTART_2026-11-08.md): one exact new
+Pod UID on `bletchley002`, **2/2 Ready, zero restarts**, Helm revision **5**.
+Current state passed read-only local/remote revision/content/queue review before
+startup, then original SQLite/auth/source checks and internal/private HTTPS
+validation. **100 exact note-content API reads and 100-note FTS** passed;
+missing/wrong bearer returns 401. Cortex remains **read-only** (17 tools), LiveSync
+runs current state. No live-vault cutover, restore or credential rotation.
+The source maintenance hold is now false; pre-mount and per-Pod endpoint gates
+remain. Active proof ConfigMap is referenced by the Deployment; do not remove it
+or reuse its UID-bound proof for replacements. Re-enabling writes needs a new
+controlled stop/owner/proof/access sequence, not just a flag change.
 
 [Controlled original-state recovery](ORIGINAL_RECOVERY_2026-11-08.md) completed on
 one exact helper UID on `bletchley002`: normal ext4 recovery mount, source-tree
 comparison, original SQLite 3.53.4 integrity/WAL-checkpoint/reopen checks, empty
 OAuth tables and unchanged vault/LiveSync state. Helper/lease cleanup and fresh
-all-worker idle checks passed. Neither application has restarted; the hold remains.
+all-worker idle checks passed before the separately controlled application restart.
 
 An explicitly approved **crash-consistent logical recovery capture** now exists on
 separate Retain Synology NFS storage: **131 files / 4547349 plaintext bytes**, all
@@ -33,10 +45,10 @@ objects, mounts/sessions and plaintext copies were removed; source PV options
 restored. The independent key is protected outside the NAS; human escrow remains
 unattested. See [capture artifact/evidence](RECOVERY_CAPTURE_2026-11-07.md).
 
-**Pilot remains 0/0.** This is not a clean weekly backup, raw LUN/journal image,
-runnable restore proof or independent restart permission. Weekly controller/retention
-and controlled application restart remain incomplete. Do not lift the hold or reuse
-an old Pod grant. The earlier incident and investigation below remain historical.
+The capture is not a clean weekly backup, raw LUN/journal image, runnable restore
+proof or independent restart permission. Weekly controller/retention and the full
+restore/acceptance gates remain incomplete. Do not reuse an old Pod grant. The
+earlier incident and investigation below remain historical.
 
 ## Storage incident and read-only investigation
 

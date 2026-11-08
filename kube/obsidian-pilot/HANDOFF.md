@@ -2,9 +2,9 @@
 
 ## Resume here
 
-This is a safe session boundary: the encrypted recovery capture is freshly
-reverified, the approved first **original-state journal/WAL recovery stage passed**,
-helper objects/sessions are cleaned up, and both applications remain **offline**.
+The approved controlled restart is complete: **both applications are running**,
+private MCP is available with **read-only Cortex**, and all 100 note contents and
+FTS results passed fresh validation. The encrypted capture remains retained.
 Do not start from historical bootstrap/release commands or old clean-stop proofs.
 
 - Execution map: [Headless Obsidian vault service](https://github.com/bpafoshizle/home-kube-setup/issues/67).
@@ -14,25 +14,25 @@ Do not start from historical bootstrap/release commands or old clean-stop proofs
   [incident chronology](STORAGE_INCIDENT_2026-11-01.md),
   [verified capture](RECOVERY_CAPTURE_2026-11-07.md) and
   [backup/recovery boundary](BACKUP_RECOVERY.md) and the newest
-  [original-state recovery evidence/next boundary](ORIGINAL_RECOVERY_2026-11-08.md).
+  [original-state recovery evidence](ORIGINAL_RECOVERY_2026-11-08.md) and latest
+  [application restart evidence/remaining boundary](APPLICATION_RESTART_2026-11-08.md).
 
-## Human approval and first completed recovery stage
+## Human approval and completed controlled restart
 
 After being told that controlled same-worker recovery/restart needed separate
 approval, the human said **“I approve”**, while asking to save/update the map and
 move to a new session because context was full. Record this as approval to proceed
 with the **next controlled same-worker recovery/restart step**, not as approval to
 start it in that earlier handoff session. In the continuation, the human asked to
-resume with fresh checks. The narrower original-state recovery stage below has
-now run; **no application restart has occurred**.
+resume with fresh checks. After the narrower original-state stage, the human said
+**“do it”** to sync reconciliation review and exact-owner restart. Both stages
+have now completed; no live-vault cutover or write-enabled Cortex release occurred.
 
-Next, refresh artifact/key and cluster/worker/owner/storage checks, review current
-remote CouchDB versus local synchronization reconciliation/queue state and current
-authentication boundaries, then release only one new exact application Pod UID on
-the same healthy worker. Approval remains for that controlled continuation, not
-an automatic release from this evidence. Do not fabricate a clean
-exit for the original failed owner or silently use normal maintenance automation
-to bypass the exceptional recovery hold.
+The sole new application UID is recorded below. Do not release another owner from
+this proof, edit its ConfigMap/grant to bless a replacement, or infer authorization
+to force-reschedule. For future maintenance, positively stop this **current** owner
+and collect fresh proof/checks; never fabricate a clean exit for the original
+failed owner or use an old recovery proof as normal-maintenance authority.
 
 The approval is **not** live-vault cutover, cross-node failover, force-rescheduling,
 arbitrary filesystem repair/reformat, empty-state bootstrap, automatic rollback
@@ -42,6 +42,22 @@ if actual findings require one of those additional scopes.
 
 ## Verified operational checkpoint
 
+- **Current application:** Pod `obsidian-pilot-5b9b66d546-dnkxh`, UID
+  `84b40d33-68bd-448f-81d9-209720fdb5fa`, `bletchley002`, **2/2 Ready, zero restarts**.
+  LiveSync resumed current state; Cortex is **read-only**, 17 read tools, no
+  mutation tools. Helm revision **5**, source `maintenanceHold: false`.
+- Before startup, RAM-only PouchDB audit proved **218 exact matching local/remote
+  user-document revisions**, no tombstones/conflicts, empty queue and **100 exact
+  physical note contents/paths/sizes** matching local DB chunks. One byte-identical
+  mtime drift was explicitly reviewed. Init then rechecked exact source hashes,
+  normal owner guard, original pinned SQLite and empty OAuth state after independent
+  actual device/mount/other-worker proof. No sync/auth rollback or empty bootstrap.
+- Service uses `accessHold: true`: only this exact validated Pod was labeled
+  `home-kube/access-approved: true` after internal auth/API/index validation.
+  Scheduling gate remains on every new template. `recoveryProofConfigMap` is
+  `controlled-restart-e5524ad35a2a`; retain this active projection. It rejects
+  stale/wrong UIDs, and future Pods receive no access label automatically.
+  Transaction lease removed; temporary audit objects/port-forwards removed.
 - **2026-11-08:** read-only artifact helper authenticated the unchanged capture and
   checked RAM-only DB copies with pinned Cortex SQLite **3.53.4**. Original-state
   helper UID `9d02bb32-7ce8-4ca1-b01b-18ae868ec74d` then completed on `bletchley002`
@@ -49,18 +65,17 @@ if actual findings require one of those additional scopes.
   Normal writable ext4 mount permitted journal recovery; all three logical source
   trees still matched the capture before original DB opens. Original index/auth
   integrity/foreign-key/WAL TRUNCATE/reopen checks passed on **3.53.4**, all five
-  OAuth tables empty; vault/LiveSync trees unchanged. No app, remote replication,
-  reset, filesystem repair command, restore or credential rotation. Exact helper
-  objects/lease removed after exit 0; all workers idle again. This is not a clean
+  OAuth tables empty; vault/LiveSync trees unchanged at that stage. No reset,
+  filesystem repair command, restore or credential rotation. Exact helper
+  objects/lease removed after exit 0; workers were idle before restart. This is not a clean
   stop proof for the original failed owner or runnable application restore.
-- Namespace/release `obsidian-pilot`; Deployment last verified **0/0**. Source
-  `pilot-values.yaml` has `maintenanceHold: true`; the application pre-mount
-  scheduling gate remains. No current application owner was released. Do not
-  blindly use historical Helm release values or `--reuse-values` to resume.
-- Selected worker remains `bletchley002`; all four workers last verified with
-  stable distinct IQNs, no iSCSI sessions and no pilot mounts after capture.
-  These checks were refreshed after original-state recovery, but are not reusable
-  release permission for a later application owner.
+- Namespace/release `obsidian-pilot`; Deployment **1/1**. Do not blindly use
+  historical Helm release values, `--reuse-values` or old bootstrap/release tools.
+- Selected worker `bletchley002` now legitimately owns the exact LUN/session/mounts;
+  other three workers freshly verified idle. All-worker no-session helpers are
+  **offline-only** and must refuse while this owner runs. Post-restart kernel
+  categories showed no new ext4/block-I/O/iSCSI errors in the inspected window;
+  this is not transport root-cause resolution or crash-durability proof.
 - Cortex: static Retain 5 GiB iSCSI LUN 1, target
   `iqn.2000-01.com.synology:lynott.obsidian-pilot-cortex`, portal
   `192.168.0.43:3260`; serial/LUN UUID
@@ -77,9 +92,13 @@ if actual findings require one of those additional scopes.
   fresh capture-copy and original-state checks now passed on pinned **3.53.4**.
   This is still not full application-consistency, convergence or durability acceptance.
 - Private application endpoint remains
-  `https://obsidian-pilot.tail55ae3f.ts.net/mcp`, but the app is offline. Earlier
-  HTTPS/bearer/OpenCode/100-note operation evidence is historical, not current
-  availability. No human Obsidian client-vault onboarding/cutover occurred.
+  `https://obsidian-pilot.tail55ae3f.ts.net/mcp`: fresh real HTTPS health **200**,
+  missing/wrong bearer **401**, current bearer session, **100 exact API reads**
+  matching preflight aggregate content hash and **100-note FTS** passed. Initial
+  endpoint health refusal was withdrawn, then bounded routing propagation and all
+  checks passed; no TLS bypass. No new public exposure. Runtime read-only sync
+  snapshot: queue zero, remote 100 main notes/218 user docs, zero conflicts,
+  encrypted leaf payloads. No human Obsidian onboarding/cutover occurred.
 
 ## Recovery artifact and keys — never print values
 
@@ -120,6 +139,7 @@ Code checkpoints saved locally:
 - `82125cd`: encrypted archive core and incident hold.
 - `26c9ef0`: guarded offline filesystem/state diagnostics.
 - `391db54`: real encrypted crash capture, verification, cleanup and evidence.
+- `2464f98`: verified original-state SQLite recovery and offline checkpoint.
 - This handoff is saved by a later local commit; see `git log` for its hash.
 - The 2026-11-08 recovery helpers/tests/evidence and updated handoff are saved by
   a further local checkpoint; see `git log`. Fetch/readback still shows draft PR
@@ -127,7 +147,7 @@ Code checkpoints saved locally:
 
 The local branch was rewritten on top of `main` commit `904ece2`; the fetched PR
 branch still points to `01ba257` and contains the older history. Therefore **the
-latest diagnostics/capture source is not on PR #85 yet**, although execution/PR
+latest diagnostics/capture/recovery source is not on PR #85 yet**, although execution/PR
 comments publish the evidence. No reset/rebase/merge/force-push was performed to
 hide that divergence. First review patch equivalence and choose an explicitly
 approved publication method that preserves main/user work. Do not merge the stale
@@ -143,7 +163,7 @@ or discard them. Sensitive files remain ignored. New sessions must use this same
 checkout to retain local commits and protected ignored recovery material unless
 that material is deliberately transferred securely.
 
-Latest completed local checks: **102 Node + 53 Python tests (155)**, Helm lint,
+Latest completed local checks: **113 Node + 61 Python tests (174)**, Helm lint,
 syntax/whitespace and targeted credential/key scans. Capture code after runtime
 qualification also has locally tested preparation-phase hardening; do not claim
 that later hardening was already exercised by the completed capture.
@@ -159,7 +179,12 @@ expose a port publicly or assume an old forwarding process is still available.
 Use context `kubernetes-admin@kubernetes`. Browser work requires browser-harness;
 DSM session/certificate trust may need human renewal, never bypass warnings.
 
-After controlled recovery, remaining acceptance includes coordinated clean weekly
+To re-enable writes, deliberately plan a clean stop, new proof ConfigMap, exact new
+owner and access validation. The active recovery-init chart refuses write-enabled
+Cortex; do not simply flip its flag or reuse the active UID's proof. Read-only
+restart success does not complete the previous synthetic-write operation gates.
+
+Remaining acceptance includes coordinated clean weekly
 backup scheduling/controller/two-success retention, secure key escrow, full
 synthetic application restore, meaningful sync/index health, resources/peak
 sizing, watcher/recovery/boundary and unlisted-initiator checks, and human-only

@@ -3,8 +3,10 @@
 **Historical capture boundary:** at capture time, no repair, write-enabled
 recovery mount, application restart, owner transfer, credential rotation or
 live-vault cutover was authorized by the capture approval. The later separately
-approved [original-state recovery stage](ORIGINAL_RECOVERY_2026-11-08.md) has now
-passed; both applications still remain offline.
+approved [original-state recovery stage](ORIGINAL_RECOVERY_2026-11-08.md) and
+[controlled application restart](APPLICATION_RESTART_2026-11-08.md) have now passed;
+both applications run, with private read-only Cortex access. Capture approval alone
+did not authorize those later stages.
 The human explicitly approved an encrypted Synology recovery capture before any
 write-enabled restart. This is a logical **crash-consistent** capture, not an
 orderly application backup, a raw LUN/journal image, a weekly successful backup or

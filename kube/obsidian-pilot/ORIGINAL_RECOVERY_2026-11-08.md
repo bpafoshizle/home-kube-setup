@@ -1,5 +1,9 @@
 # Controlled original-state recovery — 2026-11-08
 
+**Later checkpoint:** [controlled application restart](APPLICATION_RESTART_2026-11-08.md)
+has now passed; both applications run with private read-only Cortex access. The
+offline stage and its next-boundary text below describe the earlier stopping point.
+
 ## Approval and bounded plan
 
 The saved human approval and continuation request authorize controlled same-worker

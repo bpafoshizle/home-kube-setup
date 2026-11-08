@@ -3,6 +3,12 @@
 {{- $node := required "ownerNode is a temporary explicit owner, never automatic failover" .Values.ownerNode }}
 {{- $release := required "ownerReleaseConfigMap is required" .Values.ownerReleaseConfigMap }}
 {{- $origin := required "publicOrigin is required" .Values.publicOrigin }}
+{{- if and .Values.recoveryProofConfigMap (not .Values.accessHold) }}
+{{- fail "recovery init requires a separate per-Pod endpoint access hold" }}
+{{- end }}
+{{- if and .Values.recoveryProofConfigMap (not .Values.cortex.readOnly) }}
+{{- fail "initial controlled recovery requires read-only Cortex" }}
+{{- end }}
 {{- if not (regexMatch "^https://[a-z0-9.-]+\\.ts\\.net$" $origin) }}
 {{- fail "publicOrigin must be the verified bare private tailnet HTTPS origin" }}
 {{- end }}
@@ -61,6 +67,33 @@ spec:
         runAsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      {{- if .Values.recoveryProofConfigMap }}
+      initContainers:
+        - name: recovery-premount
+          image: {{ .Values.cortex.image | quote }}
+          command: [node, /recovery/restart-premount.mjs]
+          env:
+            - name: POD_UID
+              valueFrom:
+                fieldRef: {fieldPath: metadata.uid}
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef: {fieldPath: spec.nodeName}
+          resources:
+            requests: {cpu: 200m, memory: 512Mi}
+            limits: {cpu: '1', memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: vault, mountPath: /vault, subPath: {{ .Values.subPaths.vault | quote }}, readOnly: true}
+            - {name: cortex, mountPath: /data}
+            - {name: sync, mountPath: /sync, subPath: {{ .Values.subPaths.livesync | quote }}, readOnly: true}
+            - {name: guard, mountPath: /guard, readOnly: true}
+            - {name: owner, mountPath: /owner, readOnly: true}
+            - {name: recovery, mountPath: /recovery, readOnly: true}
+      {{- end }}
       containers:
         - name: livesync
           image: {{ .Values.livesync.image | quote }}
@@ -140,6 +173,10 @@ spec:
           configMap: {name: {{ .Release.Name }}-guard}
         - name: owner
           configMap: {name: {{ $release }}}
+        {{- if .Values.recoveryProofConfigMap }}
+        - name: recovery
+          configMap: {name: {{ .Values.recoveryProofConfigMap }}}
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -149,6 +186,9 @@ spec:
   type: ClusterIP
   selector:
     app.kubernetes.io/instance: {{ .Release.Name }}
+    {{- if .Values.accessHold }}
+    home-kube/access-approved: 'true'
+    {{- end }}
   ports:
     - {name: http, port: 8000, targetPort: http}
 {{- if .Values.ingress.enabled }}

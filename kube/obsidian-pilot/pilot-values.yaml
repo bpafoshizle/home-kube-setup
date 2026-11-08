@@ -1,7 +1,9 @@
 # Actual observed disposable resources; no credential values.
 enabled: true
-# 2026-11-01: Cortex ext4 reads returned EIO; keep offline pending controlled recovery.
-maintenanceHold: true
+# Controlled recovery passed; replacements still need fresh exact owner/access release.
+maintenanceHold: false
+accessHold: true
+recoveryProofConfigMap: controlled-restart-e5524ad35a2a
 vaultId: obsidian-pilot
 # Temporary explicit owner authorization, not PV affinity or automatic failover.
 ownerNode: bletchley002
@@ -19,7 +21,7 @@ cortex:
   authSecret: cortex-auth
   lunUUID: 9a583351-01a2-45f5-abed-b38a476594dd
   filesystemUUID: 256f8624-4e9c-45eb-95de-9103c3c955fe
-  readOnly: false
+  readOnly: true
 livesync:
   requiredState:
     - path: .livesync/settings.json

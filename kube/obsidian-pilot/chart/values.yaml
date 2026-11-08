@@ -2,6 +2,9 @@
 enabled: false
 # Explicit incident/maintenance hold; does not grant any replacement owner release.
 maintenanceHold: false
+# Endpoint release is separate from storage-owner release during recovery.
+accessHold: false
+recoveryProofConfigMap: ''
 vaultId: ''
 ownerNode: ''
 ownerReleaseConfigMap: ''

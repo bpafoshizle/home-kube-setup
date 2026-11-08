@@ -17,8 +17,9 @@ or authorize application restart, journal replay, repair or old-auth activation.
 The later separately approved [original-state recovery stage](ORIGINAL_RECOVERY_2026-11-08.md)
 has now completed: normal ext4 recovery mount, original SQLite 3.53.4 WAL
 checkpoint/reopen checks, empty persisted OAuth tables, unchanged vault/LiveSync
-state and exact helper cleanup. Applications remain zero/offline pending sync
-reconciliation review. This does not create a clean-stop proof for the failed
+state and exact helper cleanup. A later [controlled application restart](APPLICATION_RESTART_2026-11-08.md)
+passed sync reconciliation and exact-owner/auth/API checks: both apps now run,
+with private read-only Cortex access. This does not create a clean-stop proof for the failed
 owner, a clean weekly backup, runnable restore or automatic restart authority.
 
 ## Required capture
