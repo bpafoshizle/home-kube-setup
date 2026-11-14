@@ -1,5 +1,19 @@
 # Disposable pilot — session handoff (2026-11-08)
 
+## Superseding continuation — 2026-11-14
+
+Read [fresh safety/publication review](CONTINUATION_REVIEW_2026-11-14.md) first.
+The same application UID is now **0/2 Ready**, both containers crash-looping:
+Cortex `STORAGE_IO_ERROR`, LiveSync `STATE_JSON_INVALID`. No stop/recovery or
+workload mutation was performed. Selected worker still owns the expected
+session/mounts; other workers checked idle. Retain active proof unchanged.
+The healthy state below is historical, not current availability.
+
+Git remains at `652e2a8`, ahead 8/behind 3; `origin/main` also includes OpenClaw
+PR #87 (`7f2e4c1`). Patch equivalence and non-rewriting publication proposal are
+recorded in the review; **actual merges/push still require agreement**.
+The review and these pointer updates are local continuation changes, not pushed.
+
 ## Resume here
 
 The approved controlled restart is complete: **both applications are running**,

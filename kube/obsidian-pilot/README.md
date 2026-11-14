@@ -6,9 +6,10 @@ and its linked approved contracts control. No existing human database, settings,
 credentials or vault may be reused or changed.
 
 **New session:** start with [the saved handoff](HANDOFF.md) and the execution map's
-current checkpoint. The approved controlled restart completed: both applications
-run, private Cortex access is read-only, and 100 exact note reads/FTS checks passed.
-Publication history must still be reconciled safely.
+current checkpoint. The [2026-11-14 continuation review](CONTINUATION_REVIEW_2026-11-14.md)
+supersedes the healthy restart checkpoint: the same owner is now **0/2 Ready**,
+with storage-I/O and invalid-JSON guard failures. No new recovery action taken.
+Publication history must still be reconciled by agreement.
 
 Ext4 initialization, static Retain binding and the first Kubernetes storage
 diagnostic completed. The human subsequently
@@ -17,7 +18,7 @@ including its internal iscsiadm argv behavior. That finding is no longer a
 blocker. Our own commands still must not contain secret values. Existing storage
 may be used through explicit single-owner release; never repeat initialization.
 
-## Current status (2026-11-08): recovered, private read-only access online
+## Historical checkpoint (2026-11-08): recovered, private read-only access online
 
 [Application restart evidence](APPLICATION_RESTART_2026-11-08.md): one exact new
 Pod UID on `bletchley002`, **2/2 Ready, zero restarts**, Helm revision **5**.

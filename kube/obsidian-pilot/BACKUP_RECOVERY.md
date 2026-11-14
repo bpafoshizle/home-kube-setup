@@ -8,9 +8,12 @@ separate Retain NAS destination exist; no weekly maintenance controller, schedul
 or pilot application restore has been implemented. The approved contract is
 [storage/recovery issue 70](https://github.com/bpafoshizle/home-kube-setup/issues/70#issuecomment-6254996127).
 
-The pilot is still **offline after a real storage I/O failure**; see the
-[2026-11-01 incident](STORAGE_INCIDENT_2026-11-01.md). Missing clean-stop proof
-blocks ordinary maintenance releases. Backup automation is not recovery authority.
+The [2026-11-01 incident](STORAGE_INCIDENT_2026-11-01.md) interrupted the pilot;
+separately approved recovery/restart later passed, but the
+[2026-11-14 continuation](CONTINUATION_REVIEW_2026-11-14.md) found the same owner
+**0/2 Ready**, with recurrent storage-I/O and invalid-JSON guard failures.
+No new stop/recovery was performed. Missing clean-stop proof blocks ordinary
+maintenance releases. Backup automation is not recovery authority.
 The separately approved recovery capture did not override that ordinary policy
 or authorize application restart, journal replay, repair or old-auth activation.
 
