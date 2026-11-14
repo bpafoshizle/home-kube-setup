@@ -9,7 +9,9 @@ credentials or vault may be reused or changed.
 current checkpoint. The [2026-11-14 continuation review](CONTINUATION_REVIEW_2026-11-14.md)
 supersedes the healthy restart checkpoint: the same owner is now **0/2 Ready**,
 with storage-I/O and invalid-JSON guard failures. No new recovery action taken.
-Publication history must still be reconciled by agreement.
+The human-approved history reconciliation preserves both PR histories and current
+main's OpenClaw fixes; see the handoff for commits and publication readback.
+Git publication does not authorize workload stop/recovery or pilot acceptance.
 
 Ext4 initialization, static Retain binding and the first Kubernetes storage
 diagnostic completed. The human subsequently

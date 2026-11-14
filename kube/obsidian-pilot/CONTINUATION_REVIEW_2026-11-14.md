@@ -52,7 +52,10 @@ kubeconfig CA and TLS peer name `192.168.0.84`. Each tunnel was closed after use
 no kubeconfig or route was changed. An initial local SSH control-socket pathname
 was too long and refused before forwarding; a shorter pathname worked.
 
-## Git patch equivalence and proposed publication — not executed
+## Initial Git patch equivalence and publication proposal
+
+The proposal/checkpoint below predates the human's subsequent approval.
+See the execution update at the end for the approved local merges.
 
 Fresh fetch:
 
@@ -127,5 +130,33 @@ Fresh rerun: **113 Node + 61 Python tests (174)**, Helm lint and tracked-diff
 whitespace checks passed. No implementation code changed in this review.
 Protected local recovery-key metadata remains 32 bytes, 0600 under 0700,
 ignored and untracked; contents were not read or printed for this metadata check.
-Pre-existing unrelated untracked files remain untouched. Continuation evidence
-and pointer changes are local and uncommitted pending publication agreement.
+Pre-existing unrelated untracked files remain untouched. At the initial review,
+continuation evidence and pointer changes were local/uncommitted.
+
+## Approved publication execution
+
+The human replied **“do it”** to the Git reconciliation/publication proposal.
+This is not authorization for the separately scoped stop/recovery.
+
+- Fresh fetch confirmed unchanged remote tips `01ba257` and `7f2e4c1`.
+- `f3b8b65` committed only the four reviewed continuation documentation paths.
+- `2e31ac2` explicitly merged the remote PR history, resolving exactly the ten
+  expected add/add paths to reviewed local blobs. Index/worktree tree equality
+  with the pre-merge local HEAD was verified before commit.
+- `ae7d0ab` explicitly merged current `origin/main`. The combined tree matched
+  the simulated merge exactly, with only #87's two OpenClaw values-file changes;
+  OpenClaw/deploy paths match current main, preserving #86 and #87.
+- Fresh **113 Node + 61 Python tests (174)**, Helm lint/render and PR-diff
+  whitespace checks passed after both merges. Rendering retains the scheduling
+  gate, per-Pod endpoint selector and unchanged active proof reference.
+- The final publication checkpoint includes this execution update. Check normal
+  push/PR remote readback rather than assuming local commit means publication.
+  Keep PR #85 draft, and implementation/map open.
+
+The targeted outgoing-blob/staged-document scan passed for known private
+credential/key bytes and encodings plus common credential patterns. Protected
+file permissions and ignored/untracked status also passed. This is not a
+comprehensive secret-scanner guarantee. Before a normal push, recheck both remote
+tips, verify the remote PR tip is an ancestor, and inspect the final diff.
+No application code, workload, proof, credential or unrelated untracked file was
+changed during publication. Recurrent failure diagnosis remains a separate scope.

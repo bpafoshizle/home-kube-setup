@@ -9,10 +9,14 @@ workload mutation was performed. Selected worker still owns the expected
 session/mounts; other workers checked idle. Retain active proof unchanged.
 The healthy state below is historical, not current availability.
 
-Git remains at `652e2a8`, ahead 8/behind 3; `origin/main` also includes OpenClaw
-PR #87 (`7f2e4c1`). Patch equivalence and non-rewriting publication proposal are
-recorded in the review; **actual merges/push still require agreement**.
-The review and these pointer updates are local continuation changes, not pushed.
+The human approved the Git reconciliation/publication proposal with **“do it”**,
+not a workload stop/recovery. The remote PR history was explicitly merged in
+`2e31ac2`, preserving the reviewed local tree, then current `origin/main`
+(`7f2e4c1`, OpenClaw PR #87) in `ae7d0ab`. OpenClaw matches that main exactly;
+PR #86 is preserved too. No rebase/reset/history rewrite or force-push.
+This continuation supersedes the unpublished/diverged Git checkpoint below.
+Use `git log` and remote/PR readback for the final publication commit containing
+this update. Keep PR #85 draft and implementation/map open.
 
 ## Resume here
 
