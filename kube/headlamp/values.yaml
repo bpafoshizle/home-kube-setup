@@ -1,0 +1,27 @@
+# Headlamp Helm Chart Values — Home Kubernetes Cluster
+# Chart: https://kubernetes-sigs.github.io/headlamp/
+# Replaces archived kubernetes-dashboard (issue #93).
+
+replicaCount: 1
+
+config:
+  inCluster: true
+  inClusterContextName: "home-kube"
+  sessionTTL: 86400
+
+# Keep pod's own ServiceAccount unprivileged; users authenticate with
+# tokens from the dedicated `headlamp-admin` ServiceAccount.
+clusterRoleBinding:
+  create: false
+
+service:
+  type: ClusterIP
+  port: 80
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 300m
+    memory: 256Mi

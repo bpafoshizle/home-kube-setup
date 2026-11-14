@@ -39,20 +39,20 @@ spec:
     spec:
       containers:
         - name: signal-cli
-          image: bbernhard/signal-cli-rest-api:0.100
+          image: bbernhard/signal-cli-rest-api:0.102
           imagePullPolicy: IfNotPresent
           command:
-            - sh
-            - -c
-            - |
-              chown -R 1000:1000 /home/.local/share/signal-cli
-              exec setpriv --reuid=1000 --regid=1000 --init-groups \
-                signal-cli --config /home/.local/share/signal-cli daemon \
-                --http 0.0.0.0:8080 \
-                --receive-mode on-start \
-                --ignore-stories \
-                --ignore-avatars \
-                --ignore-stickers
+            - signal-cli
+            - --config
+            - /home/.local/share/signal-cli
+            - daemon
+            - --http
+            - 0.0.0.0:8080
+            - --receive-mode
+            - on-start
+            - --ignore-stories
+            - --ignore-avatars
+            - --ignore-stickers
           ports:
             - name: http
               containerPort: 8080

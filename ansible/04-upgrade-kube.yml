@@ -80,10 +80,33 @@
 
     - name: upgrade kubeadm
       become: true
-      shell: "kubeadm upgrade apply --yes {{ kubeversion }} --certificate-renewal=false"
+      shell: "kubeadm upgrade apply --yes {{ kubeversion }}"
       register: kubeadm_upgrade_output
       tags:
         - kubeadm-upgrade-kube-control
+
+    - name: refresh ubuntu kubeconfig on control plane after certificate renewal
+      become: true
+      copy:
+        src: /etc/kubernetes/admin.conf
+        dest: /home/ubuntu/.kube/config
+        remote_src: true
+        owner: ubuntu
+        group: ubuntu
+        mode: "0600"
+      tags:
+        - kubeadm-upgrade-kube-control
+        - copy-kube-config
+
+    - name: fetch refreshed admin.conf to local kubeconfig
+      become: true
+      fetch:
+        src: /etc/kubernetes/admin.conf
+        dest: "{{ lookup('env', 'HOME') }}/.kube/config"
+        flat: true
+      tags:
+        - kubeadm-upgrade-kube-control
+        - copy-kube-config
 
 
     - name: print kubeadm upgrade output
@@ -140,6 +163,9 @@
       local_action: command kubectl uncordon {{ inventory_hostname }}
       become: false
       register: kubectl_uncordon_output
+      retries: 12
+      delay: 5
+      until: kubectl_uncordon_output.rc == 0
       tags:
         - uncordon-kubecontrol
 
@@ -154,6 +180,7 @@
 
 - name: upgrade kube on kubecompute nodes
   hosts: kubecompute
+  serial: 1
   remote_user: ubuntu
   tasks:
     - name: unlock kubeadm to allow updating

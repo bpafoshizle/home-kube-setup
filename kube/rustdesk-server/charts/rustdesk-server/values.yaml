@@ -6,7 +6,7 @@ namespace: rustdesk-server
 image:
   repository: rustdesk/rustdesk-server
   pullPolicy: IfNotPresent
-  tag: "1.1.10-3"
+  tag: "1.1.16"
 
 url: rustdesk-server.local
 

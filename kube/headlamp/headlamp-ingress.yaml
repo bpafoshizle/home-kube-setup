@@ -1,0 +1,27 @@
+---
+# Tailscale Managed Ingress for Headlamp HTTPS
+# Automatically provisions a Let's Encrypt certificate and MagicDNS hostname.
+# URL: https://homelab-headlamp.tail55ae3f.ts.net
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: headlamp-ingress
+  namespace: headlamp
+  annotations:
+    tailscale.com/hostname: homelab-headlamp
+spec:
+  ingressClassName: tailscale
+  tls:
+    - hosts:
+        - homelab-headlamp.tail55ae3f.ts.net
+  rules:
+    - host: homelab-headlamp.tail55ae3f.ts.net
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: headlamp
+                port:
+                  number: 80

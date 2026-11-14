@@ -81,31 +81,35 @@ kubectl apply -f deploy/class.yaml
 
 ## Cluster Monitoring
 
-### Kubernetes Dashboard
-Deploy the dashboard:
+### Headlamp (Kubernetes Web UI)
+Replaces the archived `kubernetes-dashboard` (migrated 2026-12-26, see `UPGRADE_LOG.md` / `#93`).
+
+Deploy or upgrade Headlamp:
 ```bash
-cd deploy && source 04-01-deploy-kubernetes-dashboard.sh 
+./deploy/04-01-deploy-headlamp.sh
 ```
 
-To get the bearer token for the `admin-user` service account:
+Generate a bearer token for the `headlamp-admin` service account:
 ```bash
-kubectl get secret admin-user -n kubernetes-dashboard -o jsonpath={".data.token"} | base64 -d
+kubectl -n headlamp create token headlamp-admin
 ```
 
-Access via port-forward:
+Access via Tailscale Managed Ingress (HTTPS):
+- `https://homelab-headlamp.tail55ae3f.ts.net`
+
+Or via port-forward if not on the tailnet:
 ```bash
-kubectl -n kubernetes-dashboard port-forward svc/kubernetes-dashboard-kong-proxy 8443:443
+kubectl -n headlamp port-forward svc/headlamp 8080:80
 ```
-Then navigate to: https://localhost:8443/
+Then navigate to: http://localhost:8080/
 
 ### Metrics Server
-Metrics server enables Resource (CPU/Memory) usage viewing in the dashboard.
+Metrics server enables Resource (CPU/Memory) usage viewing in Headlamp and `kubectl top`.
 ```bash
 kubectl apply -f kube/metrics-server/components.yaml
 ```
 
 Note: Needs aggregator routing enabled in `kube-apiserver`.
-![Kubernetes Dashboard](../images/kubernetes-dashboard-edit-resource.png)
 
 ```bash
 ansible-playbook -i ./ansible/inventory/hosts ./ansible/01-kube.yml --tags kube-apiserver-enable-aggregator --check

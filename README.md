@@ -26,7 +26,7 @@ graph TD
 
     subgraph "Networking"
         D[MetalLB]
-        E[Nginx Ingress]
+        E[Tailscale Operator]
     end
 
     B1 & B2 & B3 & B4 & B5 <--> C
@@ -36,13 +36,12 @@ graph TD
 ## Infrastructure Stack
 
 - **Compute**: Raspberry Pi 4 cluster (8GB models).
-- **OS**: Ubuntu LTS (currently tracking 22.04).
+- **OS**: Ubuntu LTS (24.04 LTS).
 - **Orchestration**: Kubernetes (kubeadm-based).
 - **Networking**:
   - **CNI**: Flannel.
   - **Load Balancer**: MetalLB (Layer 2 mode).
-  - **Ingress**: Nginx Ingress Controller.
-  - **Remote Access**: Tailscale Kubernetes Operator (subnet router to tailnet).
+  - **Ingress & Remote Access**: Tailscale Kubernetes Operator (Managed HTTPS Ingress + subnet router).
 - **Storage**: Synology NAS via NFS (dynamic provisioning using `nfs-subdir-external-provisioner`).
 - **Provisioning**: Ansible.
 
@@ -53,7 +52,7 @@ Detailed technical guides and historical maintenance logs have been migrated to 
 | Document | Description |
 | :--- | :--- |
 | 🛠️ [**Maintenance & Ops**](docs/kube/MAINTENANCE.md) | Initial setup, Ansible commands, persistence (NFS), and daily operations. |
-| 📈 [**Upgrade Log**](docs/kube/UPGRADE_LOG.md) | Kubernetes version history (1.20 → 1.32), OS migrations, and troubleshooting. |
+| 📈 [**Upgrade Log**](docs/kube/UPGRADE_LOG.md) | Kubernetes version history (1.20 → 1.38), OS migrations, and troubleshooting. |
 | 📺 [**Media Stack**](docs/kube/MEDIA_STACK.md) | Plex, Transmission, and the "Arr" suite deployment via Helm. |
 | 🤖 [**OpenClaw**](docs/kube/OPENCLAW.md) | AI assistant deployment — two instances (Neumann + Anton) via Helm. |
 | 📝 [**Obsidian**](docs/kube/OBSIDIAN.md) | Self-hosted Obsidian vault sync — CouchDB + LiveSync via Tailscale. |
@@ -67,7 +66,7 @@ Detailed technical guides and historical maintenance logs have been migrated to 
 ### Core Commands
 - **Run Setup**: `./deploy/01-run-kube-playbook.sh`
 - **Check Cluster Health**: `kubectl get nodes -o wide`
-- **Dashboard Access**: `source deploy/04-01-deploy-kubernetes-dashboard.sh`
+- **Dashboard Access**: `./deploy/04-01-deploy-headlamp.sh` (`https://homelab-headlamp.tail55ae3f.ts.net`)
 
 ---
 
