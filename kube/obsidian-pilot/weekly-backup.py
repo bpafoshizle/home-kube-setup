@@ -70,6 +70,15 @@ def statuses(pod):
     return {c["name"]: c for c in pod.get("status", {}).get("containerStatuses", [])}
 
 
+def normalized_probe(container, name):
+    probe = container.get(name)
+    if not probe or "httpGet" not in probe:
+        return probe
+    # New API servers default a Pod's probe protocol to HTTP1; the Deployment
+    # template can still omit that field.
+    return {**probe, "httpGet": {"protocol": "HTTP1", **probe["httpGet"]}}
+
+
 def healthy_apps(pod):
     current = statuses(pod)
     return (not pod["metadata"].get("deletionTimestamp") and set(current) == APPS and
@@ -253,7 +262,7 @@ class WeeklyBackup:
             return name, report
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(self.workers)) as pool:
-            return dict(pool.map(inspect, self.workers))
+            return dict(pool.map(inspect, self.workers.items()))
 
     def read_lease(self):
         lease = self.get("lease", self.lease_name)
@@ -314,7 +323,9 @@ class WeeklyBackup:
         for container in expected["containers"]:
             observed = containers[container["name"]]
             demand(all(observed.get(field) == container.get(field) for field in (
-                "image", "command", "args", "env", "envFrom", "volumeMounts", "securityContext", "readinessProbe")))
+                "image", "command", "args", "env", "envFrom", "volumeMounts", "securityContext")))
+            demand(all(normalized_probe(observed, probe) == normalized_probe(container, probe)
+                       for probe in ("readinessProbe", "startupProbe", "livenessProbe")))
 
     def preflight(self):
         self.verify_storage()
@@ -414,7 +425,9 @@ class WeeklyBackup:
                             elapsed = time.monotonic() - start
                             if exits and elapsed < 14:
                                 return {"podUID": uid(original), "node": self.node, "observedAt": now().isoformat(),
-                                        "secondsAfterDeletionNotice": elapsed, "actualContainerExitsObserved": exits}
+                                        "secondsAfterDeletionNotice": elapsed, "actualContainerExitsObserved": exits,
+                                        "containerIDs": {name: statuses(obj)[name]["state"]["terminated"]["containerID"]
+                                                         for name in sorted(exits)}}
                     time.sleep(0.1)
                 demand(False)
             finally:
@@ -547,7 +560,7 @@ class WeeklyBackup:
 
     def validate_resumed(self, pod):
         name = pod["metadata"]["name"]
-        self.worker_check(uid(pod))
+        proof = self.worker_check(uid(pod))[self.node]
         for container in sorted(APPS):
             lines = self.call("logs", name, "-c", container).splitlines()
             demand("PILOT_GUARD_CHILD_STARTED" in lines and set(lines) <=
@@ -569,7 +582,7 @@ class WeeklyBackup:
         result = json.loads(command(self.kube + ["-n", self.namespace, "exec", "-i", name, "-c", "cortex",
                                                 "--", "node", "--input-type=module"], script))
         demand(result == {"podUID": uid(pod), "authenticatedReadOnlyMcp": True})
-        return result
+        return {**result, "blockDevices": proof["blockDevices"]}
 
     def service_ready(self, pod_uid):
         slices = self.get("endpointslices", "-l", "kubernetes.io/service-name=" + self.name)
@@ -694,7 +707,7 @@ class WeeklyBackup:
         published = self.report(publisher, "publish", published_start)
         demand(published["generation"] == backup["generation"] and published["inventorySHA256"] == backup["inventorySHA256"] and
                published["captureKind"] == "orderly" and published["verifiedGenerations"][0] == backup["generation"])
-        self.event(publication=published)
+        self.event(publication=published, actualContainerExitsObserved={"publish": 0})
         self.stage = "cleanup"
         self.clean_up_pod(publisher)
         for cm in (capture_proof, capture_cm, publisher_cm):

@@ -2,6 +2,7 @@ import copy
 import datetime as dt
 import importlib.util
 import json
+import shlex
 from unittest.mock import MagicMock
 from pathlib import Path
 import unittest
@@ -103,6 +104,42 @@ class StopEvidenceTests(unittest.TestCase):
 
 
 class BlockMaintenanceTests(unittest.TestCase):
+    def test_api_defaulted_http1_readiness_probe_matches_template(self):
+        name = "readinessProbe"
+        template = {name: {"httpGet": {"path": "/healthz", "port": 8000}}}
+        pod = copy.deepcopy(template)
+        pod[name]["httpGet"]["protocol"] = "HTTP1"
+        self.assertEqual(weekly.normalized_probe(pod, name), weekly.normalized_probe(template, name))
+        pod[name]["httpGet"]["protocol"] = "HTTP2"
+        self.assertNotEqual(weekly.normalized_probe(pod, name), weekly.normalized_probe(template, name))
+
+    def test_worker_check_probes_every_node_using_its_configured_ssh_host(self):
+        workers = {"worker-one": "ubuntu@host-a", "worker-two": "ubuntu@host-b"}
+        backup = weekly.WeeklyBackup({
+            "namespace": "obsidian-weekly-fixture", "deployment": "obsidian-weekly-fixture",
+            "vault": "obsidian-weekly-fixture", "context": "fixture", "keySecret": "weekly-key",
+            "node": "worker-one", "workers": workers,
+        })
+        backup.block = {}
+        backup.nfs = {}
+        backup.initial_bindings = {role: ({}, {"metadata": {"name": role}}) for role in weekly.SOURCES}
+        conditions = [{"type": key, "status": value} for key, value in {
+            "Ready": "True", "DiskPressure": "False", "MemoryPressure": "False", "PIDPressure": "False",
+        }.items()]
+        backup.get = MagicMock(return_value={"items": [
+            {"metadata": {"name": name, "labels": {"kubernetes.io/arch": "arm64"}},
+             "spec": {}, "status": {"conditions": conditions}} for name in workers
+        ]})
+
+        def probe(args, payload, timeout):
+            node = json.loads(shlex.split(args[-1])[-1])["node"]
+            self.assertEqual(args[-2], workers[node])
+            return json.dumps({"node": node, "idle": True})
+
+        with patch.object(weekly, "command", side_effect=probe) as command:
+            self.assertEqual(set(backup.worker_check()), workers.keys())
+            self.assertEqual(command.call_count, len(workers))
+
     def test_both_block_bindings_are_checked_before_changing_either_mount_policy(self):
         backup = weekly.WeeklyBackup({
             "namespace": "obsidian-weekly-fixture", "deployment": "obsidian-weekly-fixture",
