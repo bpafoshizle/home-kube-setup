@@ -1,19 +1,35 @@
 ---
-# Taken from https://www.cyberciti.biz/faq/ansible-apt-update-all-packages-on-ubuntu-debian-linux/
+# Rolling Ubuntu package & kernel upgrade with safe Kubernetes drain/uncordon
 - hosts: all
+  serial: 1
   remote_user: ubuntu
   become: true
   become_user: root
   tasks:
     - name: Update apt repo and cache on all Debian/Ubuntu boxes
-      apt: update_cache=yes force_apt_get=yes cache_valid_time=3600
+      apt:
+        update_cache: yes
+        force_apt_get: yes
+        cache_valid_time: 3600
 
-    - name: Upgrade all packages on servers
-      apt: upgrade=dist force_apt_get=yes
+    - name: Upgrade all packages on servers (held k8s packages remain pinned)
+      apt:
+        upgrade: dist
+        force_apt_get: yes
+
+    - name: Prune unused containerd images
+      shell: crictl rmi --prune || true
+      changed_when: false
 
     - name: Check if a reboot is needed on all servers
       register: reboot_required_file
-      stat: path=/var/run/reboot-required
+      stat:
+        path: /var/run/reboot-required
+
+    - name: Drain node before reboot
+      local_action: command kubectl drain {{ inventory_hostname }} --ignore-daemonsets --delete-emptydir-data
+      become: false
+      when: reboot_required_file.stat.exists
 
     - name: Reboot the box if kernel updated
       reboot:
@@ -23,4 +39,13 @@
         pre_reboot_delay: 0
         post_reboot_delay: 30
         test_command: uptime
+      when: reboot_required_file.stat.exists
+
+    - name: Uncordon node after reboot
+      local_action: command kubectl uncordon {{ inventory_hostname }}
+      become: false
+      register: uncordon_out
+      retries: 15
+      delay: 5
+      until: uncordon_out.rc == 0
       when: reboot_required_file.stat.exists

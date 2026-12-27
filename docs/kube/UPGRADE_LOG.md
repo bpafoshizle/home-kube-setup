@@ -24,16 +24,21 @@ Upgrading Kubernetes requires updating `kubeadm`, `kubelet`, and `kubectl` on ea
 | v1.30.6 | v1.31.4 |
 | v1.31.4 | v1.32.0 |
 | v1.32.0 | v1.33.6 |
+| v1.33.6 | v1.34.13 |
+| v1.34.13 | v1.35.12 |
+| v1.35.12 | v1.36.8 |
+| v1.36.8 | v1.37.4 |
+| v1.37.4 | v1.38.0 |
 
 ### Upgrade Commands
 To update the apt key and source list for a specific version:
 ```bash
-ansible-playbook -i ./ansible/inventory/hosts -u ubuntu --become ./ansible/04-upgrade-kube.yml -e "kubeversion=v1.33.6" --tags "set-kubernetes-apt-source"
+ansible-playbook -i ./ansible/inventory/hosts -u ubuntu --become ./ansible/04-upgrade-kube.yml -e "kubeversion=v1.38.0" --tags "set-kubernetes-apt-source"
 ```
 
 Perform the upgrade across all nodes:
 ```bash
-ansible-playbook -i ansible/inventory/hosts ansible/04-upgrade-kube.yml -e "kubeversion=v1.33.6"
+ansible-playbook -i ansible/inventory/hosts ansible/04-upgrade-kube.yml -e "kubeversion=v1.38.0"
 ```
 
 ---
@@ -112,7 +117,11 @@ Tracked on `bpafoshizle/home-kube-setup`:
   - **`nfs-subdir-external-provisioner`** (`default`): migrated `k8s.gcr.io` → **`registry.k8s.io/sig-storage/nfs-subdir-external-provisioner:v4.0.2`** (`1/1 Ready`, leader lease acquired)
 - **#91** — Retire `cert-manager` (`v1.11.0`, 0 active `Certificate` objects; Tailscale handles HTTPS): uninstalled Helm release, deleted `letsencrypt-prod`/`letsencrypt-staging` `ClusterIssuer`s, secrets, and 6 CRDs, removed obsolete `02-install-certmanager.sh` and `ClusterIssuer.yml` — **Completed 2026-12-26**
 - **#92** — Retire `ingress-nginx` (`1.7.0`, archived Mar 2026) and migrate `media/media-ingress`: deployed Tailscale Managed Ingress (`kube/media/media-ingress.yaml` → `https://homelab-media.tail55ae3f.ts.net/{transmission,sonarr,radarr,prowlarr}`, all 4 verified over HTTPS), deleted legacy `media-ingress` & uninstalled `nginx-ingress` Helm release, removed obsolete `01-install-nginx.sh` — **Completed 2026-12-26**
-- **#89** — Upgrade Kubernetes `v1.33.6` (EOL 2026-06-28) → `v1.38.0` (stepped via `1.34` → `1.35` → `1.36` → `1.37` → `1.38`) and align Ubuntu 24.04 kernels
+- **#89** — Upgrade Kubernetes `v1.33.6` → **`v1.38.0`** & align Ubuntu 24.04 kernels — **Completed 2026-12-26**:
+  - Backed up `etcd` snapshot (`93 MB`) and `/etc/kubernetes/pki` to `bletchley001:/var/backups/k8s-pre-1.34-2026-12-26/`.
+  - Stepped all 5 nodes cleanly via `ansible/04-upgrade-kube.yml`: `v1.33.6` → `v1.34.13` (`etcd 3.6.5-0`, `CoreDNS v1.12.1`) → `v1.35.12` (`etcd 3.6.6-0`, `CoreDNS v1.13.1`) → `v1.36.8` (`etcd 3.6.8-0`, `CoreDNS v1.14.2`) → `v1.37.4` (`etcd 3.7.0-0`, `CoreDNS v1.14.6`) → **`v1.38.0`** (`etcd 3.7.3-0`, `CoreDNS v1.15.0`).
+  - Renewed all 11 control-plane & etcd certificates (were expiring `Dec 30, 2026`; now valid through **`Dec 27, 2027`**) and updated `ansible/04-upgrade-kube.yml` to renew certs, refresh local/remote `kubeconfig`, add retry on post-restart `uncordon` (API server RBAC warmup race), and run `kubecompute` with `serial: 1`.
+  - Updated `ansible/99-update.yml` to rolling `serial: 1` with `drain`/`reboot`/`uncordon` + `crictl rmi --prune`, aligning all 5 nodes on **Ubuntu 24.04.5 LTS** and kernel **`6.8.0-1068-raspi`** while freeing disk space (`bletchley003` dropped 80% → 35%).
 
 ### Troubleshooting Note: `kube-controller-manager` Panic During MetalLB Upgrade (`v1.33.6`)
 - **Symptoms**: During the MetalLB `v0.13.9` → `v0.16.2` upgrade, `kube-controller-manager-bletchley001` entered `CrashLoopBackOff` with `panic: runtime error: index out of range [0] with length 0` at `endpoints_controller.go:223` (`svc.Spec.IPFamilies[0]`) on the 50-byte Service key `kube-system/nginx-ingress-ingress-nginx-controller` (created Apr 2023), stalling the `metallb-speaker` DaemonSet rollout and leaving both old (`v0.13.9`) and new (`v0.16.2`) MetalLB controllers running.
