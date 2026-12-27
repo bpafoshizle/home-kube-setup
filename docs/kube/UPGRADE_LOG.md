@@ -110,8 +110,8 @@ Tracked on `bpafoshizle/home-kube-setup`:
   - **MetalLB** (`kube-system`): `v0.13.9` → **`v0.16.2`** (`controller` + `5/5 speakers Ready`, `frrk8s.enabled=false` & `speaker.frr.enabled=false` in `kube/metallb-nginx-certmanager/00-metallb-values.yml` for Layer 2 only; all LoadBalancer VIPs `192.168.0.200`–`208` verified reachable)
   - **`metrics-server`** (`kube-system`): `v0.5.2` (`k8s.gcr.io`) → **`v0.9.2`** (`registry.k8s.io`, `--kubelet-insecure-tls` preserved; `kubectl top nodes` verified across all 5 nodes)
   - **`nfs-subdir-external-provisioner`** (`default`): migrated `k8s.gcr.io` → **`registry.k8s.io/sig-storage/nfs-subdir-external-provisioner:v4.0.2`** (`1/1 Ready`, leader lease acquired)
-- **#91** — Upgrade `cert-manager` (`v1.11.0` → `v1.22.0`; 0 active `Certificate` objects)
-- **#92** — Retire `ingress-nginx` (`1.7.0`, archived Mar 2026) and migrate `media/media-ingress`
+- **#91** — Retire `cert-manager` (`v1.11.0`, 0 active `Certificate` objects; Tailscale handles HTTPS): uninstalled Helm release, deleted `letsencrypt-prod`/`letsencrypt-staging` `ClusterIssuer`s, secrets, and 6 CRDs, removed obsolete `02-install-certmanager.sh` and `ClusterIssuer.yml` — **Completed 2026-12-26**
+- **#92** — Retire `ingress-nginx` (`1.7.0`, archived Mar 2026) and migrate `media/media-ingress`: deployed Tailscale Managed Ingress (`kube/media/media-ingress.yaml` → `https://homelab-media.tail55ae3f.ts.net/{transmission,sonarr,radarr,prowlarr}`, all 4 verified over HTTPS), deleted legacy `media-ingress` & uninstalled `nginx-ingress` Helm release, removed obsolete `01-install-nginx.sh` — **Completed 2026-12-26**
 - **#89** — Upgrade Kubernetes `v1.33.6` (EOL 2026-06-28) → `v1.38.0` (stepped via `1.34` → `1.35` → `1.36` → `1.37` → `1.38`) and align Ubuntu 24.04 kernels
 
 ### Troubleshooting Note: `kube-controller-manager` Panic During MetalLB Upgrade (`v1.33.6`)

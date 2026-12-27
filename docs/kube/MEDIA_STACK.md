@@ -15,15 +15,19 @@ source kube/metallb-nginx-certmanager/00-install-metallb.sh
 **Configuration**:
 Modern MetalLB uses a custom `values.yaml` for IP address pooling. Listener pods run on each node to handle ARP requests for the virtual IPs.
 
-### Nginx Ingress Controller
-Routes external traffic to internal services based on hostnames.
+### Tailscale Managed Ingress
+Replaces the retired `ingress-nginx` controller (migrated 2026-12-26, `#92`). Routes external HTTPS traffic to the media stack over the Tailscale tailnet with automatic Let's Encrypt certificates.
 
 **Installation**:
 ```bash
-source kube/metallb-nginx-certmanager/01-install-nginx.sh
+kubectl apply -f kube/media/media-ingress.yaml
 ```
 
-**Critical Note**: Ensure `ingressClassName: nginx` is defined in all Ingress resources to avoid routing failures or 404/503 errors.
+**Endpoints**:
+- `https://homelab-media.tail55ae3f.ts.net/transmission`
+- `https://homelab-media.tail55ae3f.ts.net/sonarr`
+- `https://homelab-media.tail55ae3f.ts.net/radarr`
+- `https://homelab-media.tail55ae3f.ts.net/prowlarr`
 
 ---
 
@@ -31,9 +35,9 @@ source kube/metallb-nginx-certmanager/01-install-nginx.sh
 The media center follows a pattern of deploying via Helm charts, often persisting data to the Synology NAS via the dynamic NFS provisioner.
 
 ### Supported Applications
-- **Plex**: Media server
-- **Transmission**: Torrent client
-- **Radarr/Sonarr/Lidarr/Readarr**: Media automation and management
+- **Transmission OpenVPN**: Torrent client
+- **Prowlarr**: Indexer manager (replaced archived Jackett, `#93`)
+- **Radarr / Sonarr**: Media automation and management
 
 ---
 
