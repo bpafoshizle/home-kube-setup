@@ -4,6 +4,8 @@ enabled: false
 maintenanceHold: false
 # Endpoint release is separate from storage-owner release during recovery.
 accessHold: false
+# Eligibility marker only; the separately installed runner owns the schedule.
+weeklyBackupOptIn: false
 recoveryProofConfigMap: ''
 vaultId: ''
 ownerNode: ''

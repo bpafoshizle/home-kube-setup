@@ -68,7 +68,7 @@ class ScopedLiveSyncChartTests(unittest.TestCase):
     image = ("ghcr.io/vrtmrz/livesync-cli@sha256:"
              "cf9c28ca544e5e84e8825185a81032559c5503ad812c6cd66be4a714bca78a4f")
 
-    def render(self, *overrides, **livesync):
+    def render(self, *overrides, release="synthetic", **livesync):
         values = {
             "enabled": True, "maintenanceHold": True, "vaultId": "synthetic",
             "ownerNode": "test-worker", "ownerReleaseConfigMap": "synthetic-owner",
@@ -80,7 +80,7 @@ class ScopedLiveSyncChartTests(unittest.TestCase):
             "livesync": {"image": self.image, "database": "synthetic-db",
                          "user": "synthetic-user", "uri": "http://synthetic-db:5984", **livesync},
         }
-        return subprocess.run(["helm", "template", "synthetic", str(FOLDER / "chart"),
+        return subprocess.run(["helm", "template", release, str(FOLDER / "chart"),
                                "-f", "-", *overrides], input=yaml.safe_dump(values),
                               capture_output=True, text=True)
 
@@ -115,6 +115,19 @@ class ScopedLiveSyncChartTests(unittest.TestCase):
         self.assertNotEqual(self.render(image=self.image[:-64] + "a" * 64).returncode, 0)
         for key in ["uri", "database", "user"]:
             self.assertNotEqual(self.render(**{key: ""}).returncode, 0)
+
+    def test_weekly_opt_in_requires_separate_exact_target_and_preserves_the_gates(self):
+        target = "obsidian-weekly-fixture"
+        options = ["--set", "weeklyBackupOptIn=true,accessHold=true,vaultId=" + target, "-n", target]
+        self.assertNotEqual(self.render(*options).returncode, 0)
+        result = self.render(*options, release=target)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        resources = {value["kind"]: value for value in yaml.safe_load_all(result.stdout)}
+        deployment = resources["Deployment"]["spec"]
+        self.assertEqual(deployment["replicas"], 0)
+        self.assertEqual(deployment["template"]["metadata"]["annotations"]["home-kube/weekly-backup"], "synthetic")
+        self.assertEqual(deployment["template"]["spec"]["schedulingGates"], [{"name": "home-kube/manual-owner-release"}])
+        self.assertEqual(resources["Service"]["spec"]["selector"]["home-kube/access-approved"], "true")
 
 
 if __name__ == "__main__":

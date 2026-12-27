@@ -1,0 +1,106 @@
+import copy
+import datetime as dt
+import importlib.util
+import json
+from unittest.mock import MagicMock
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+script = Path(__file__).with_name("weekly-backup.py")
+spec = importlib.util.spec_from_file_location("weekly", script)
+weekly = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(weekly)
+
+
+class StopEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.when = dt.datetime(2026, 12, 27, tzinfo=dt.timezone.utc)
+        self.running = {
+            "metadata": {"uid": "fresh"},
+            "spec": {"nodeName": "worker"},
+            "status": {"containerStatuses": [
+                {"name": name, "containerID": name + "-id", "restartCount": 0, "ready": True,
+                 "state": {"running": {}}} for name in ("livesync", "cortex")]},
+        }
+        self.stopped = copy.deepcopy(self.running)
+        for container in self.stopped["status"]["containerStatuses"]:
+            container["state"] = {"terminated": {"exitCode": 0, "containerID": container["containerID"],
+                                                 "finishedAt": self.when.isoformat()}}
+
+    def check(self, stopped):
+        return weekly.exact_exits(stopped, self.running, weekly.APPS, self.when)
+
+    def test_actual_current_clean_exits_required(self):
+        self.assertEqual(self.check(self.stopped), {"livesync": 0, "cortex": 0})
+        self.assertIsNone(self.check(self.running))
+        old_state = copy.deepcopy(self.running)
+        old_state["status"]["containerStatuses"][0]["lastState"] = self.stopped["status"]["containerStatuses"][0]["state"]
+        self.assertIsNone(self.check(old_state))
+
+    def test_wrong_uid_or_worker_refuses(self):
+        for parent, name in [("metadata", "uid"), ("spec", "nodeName")]:
+            with self.subTest(name=name):
+                obj = copy.deepcopy(self.stopped)
+                obj[parent][name] = "other"
+                with self.assertRaises(RuntimeError):
+                    self.check(obj)
+
+    def test_failed_signaled_stale_or_replaced_container_refuses(self):
+        for name, value in [("exitCode", 1), ("signal", 9), ("containerID", "different"),
+                            ("finishedAt", "2026-12-26T23:59:59Z")]:
+            with self.subTest(name=name):
+                obj = copy.deepcopy(self.stopped)
+                obj["status"]["containerStatuses"][0]["state"]["terminated"][name] = value
+                with self.assertRaises(RuntimeError):
+                    self.check(obj)
+
+    def test_held_original_is_rejected_before_api_or_ssh_access(self):
+        with patch.object(weekly, "command") as command:
+            with self.assertRaises(RuntimeError):
+                weekly.WeeklyBackup({"namespace": "obsidian-pilot", "deployment": "obsidian-pilot",
+                                     "vault": "obsidian-pilot", "keySecret": "recovery-capture-key"})
+            command.assert_not_called()
+
+    def test_scale_is_armed_by_running_watch_and_requires_termination_update(self):
+        for event_type in ("MODIFIED", "DELETED"):
+            with self.subTest(event_type=event_type):
+                target = weekly.WeeklyBackup({
+                    "namespace": "obsidian-weekly-fixture", "deployment": "obsidian-weekly-fixture",
+                    "vault": "obsidian-weekly-fixture", "context": "fixture", "keySecret": "weekly-key",
+                    "node": "worker", "workers": {"worker": "fixture"},
+                })
+                self.running["metadata"]["name"] = "fresh-pod"
+                final = copy.deepcopy(self.stopped)
+                final["metadata"]["deletionTimestamp"] = self.when.isoformat()
+                child = MagicMock()
+                child.poll.return_value = None
+                target.read_lease = MagicMock()
+                target.deployment = MagicMock()
+                target.consumers = MagicMock()
+                watch = None
+
+                def start_watch(args, stdout, stderr):
+                    nonlocal watch
+                    watch = stdout
+                    watch.write(json.dumps({"type": "ADDED", "object": self.running}).encode())
+                    watch.flush()
+                    return child
+
+                def scale(*args):
+                    self.assertIsNotNone(watch)
+                    watch.write(json.dumps({"type": event_type, "object": final}).encode())
+                    watch.flush()
+
+                with patch.object(weekly.subprocess, "Popen", side_effect=start_watch), \
+                     patch.object(weekly, "now", return_value=self.when), patch.object(target, "patch", side_effect=scale):
+                    if event_type == "DELETED":
+                        with self.assertRaises(RuntimeError):
+                            target.stop(self.running)
+                    else:
+                        self.assertEqual(target.stop(self.running)["actualContainerExitsObserved"],
+                                         {"livesync": 0, "cortex": 0})
+
+
+if __name__ == "__main__":
+    unittest.main()

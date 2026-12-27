@@ -26,6 +26,9 @@
 {{- if and $scoped (or .Values.recoveryProofConfigMap .Values.livesync.requiredState) }}
 {{- fail "LiveSync 1.0.52 cannot use historical recovery proof or requiredState paths" }}
 {{- end }}
+{{- if and .Values.weeklyBackupOptIn (not (and $scoped .Values.accessHold .Values.cortex.readOnly (eq .Release.Namespace $vault) (eq .Release.Name $vault) (regexMatch "^obsidian-weekly-[a-z0-9-]+$" $vault))) }}
+{{- fail "weekly backup opt-in requires a separate obsidian-weekly-* namespace/release/vault with scoped LiveSync, read-only Cortex and access hold" }}
+{{- end }}
 {{- if and (not $scoped) (not .Values.livesync.requiredState) }}
 {{- fail "livesync.requiredState must contain the actual bootstrapped durable state paths" }}
 {{- end }}
@@ -67,6 +70,9 @@ spec:
       labels:
         app.kubernetes.io/instance: {{ .Release.Name }}
       annotations:
+        {{- if .Values.weeklyBackupOptIn }}
+        home-kube/weekly-backup: synthetic
+        {{- end }}
         home-kube/guard-checksum: {{ .Files.Get "files/guard.mjs" | sha256sum }}
         home-kube/config-checksum: {{ dict "vault" $vault "origin" $origin "sources" .Values.mountSources "livesync" .Values.livesync "cortex" .Values.cortex | toJson | sha256sum }}
     spec:

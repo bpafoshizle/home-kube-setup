@@ -1,5 +1,15 @@
 # Disposable pilot — session handoff (2026-11-08)
 
+## Weekly backup implementation checkpoint
+
+The [coordinated weekly runner](WEEKLY_BACKUP.md) has local verification.
+The next runtime gate is a separately approved synthetic qualification with
+both applications and fresh storage: record two complete successful generations,
+then verify that a third prunes only the oldest and that a failed run preserves
+the two good generations. This checkpoint made no cluster changes or weekly
+captures. The original pilot's December 1 hold still governs; independent key
+escrow, full synthetic restore and the remaining pilot validation gates are open.
+
 ## Latest checkpoint — 2026-12-27
 
 The [isolated LiveSync 1.0.52 retest passed](LIVESYNC_SCOPED_STATE.md#december-27-retest--bounded-pass)

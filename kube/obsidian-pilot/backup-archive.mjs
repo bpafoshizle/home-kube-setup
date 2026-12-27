@@ -151,7 +151,7 @@ async function scan(stream, output, expected) {
       if (!begin) {
         demand(record.kind === 'begin' && record.version === 1 &&
           record.vault === expected.vault && record.transactionID === expected.transactionID &&
-          (expected.captureKind === undefined || record.captureKind === expected.captureKind));
+           (!Object.hasOwn(expected, 'captureKind') || record.captureKind === expected.captureKind));
         begin = record;
       } else if (record.kind === 'directory' || record.kind === 'file') {
         demand(!active && names.size < MAX_ENTRIES);
@@ -266,23 +266,69 @@ async function seal(file, roots, key, metadata, emptyDirectoryProofs) {
   } finally { await fd.close(); }
 }
 
-async function createBackupInternal({destination, roots, key, vault, transactionID, keep = 2, captureKind, prune,
+async function privateDestination(destination) {
+  await realDirectory(destination);
+  const info = await fs.stat(destination);
+  demand((info.mode & 0o077) === 0 && info.uid === process.getuid());
+}
+
+async function withDestinationLock(destination, operation) {
+  await privateDestination(destination);
+  const lock = path.join(destination, '.backup-lock');
+  await fs.mkdir(lock, {mode: 0o700}); // NFS-atomic; never steal a stale lock.
+  try { return await operation(); }
+  finally {
+    await fs.rmdir(lock);
+    await syncDirectory(destination);
+  }
+}
+
+async function weeklyGeneration(destination, entry, name, key, vault) {
+  const directory = path.join(destination, entry);
+  await realDirectory(directory);
+  demand((await fs.readdir(directory)).sort().join() === 'bundle.enc,receipt.json');
+  const receiptPath = path.join(directory, 'receipt.json');
+  demand((await fs.lstat(receiptPath)).isFile());
+  const receipt = JSON.parse(await fs.readFile(receiptPath, 'utf8'));
+  demand(receipt.version === 1 && receipt.generation === name && receipt.vault === vault &&
+    (receipt.captureKind === undefined || receipt.captureKind === 'orderly'));
+  const result = await verifyArchive(path.join(directory, 'bundle.enc'), key,
+    {...receipt, captureKind: receipt.captureKind});
+  demand(['entries', 'files', 'bytes', 'inventorySHA256'].every(field => result[field] === receipt[field]));
+  return receipt;
+}
+
+async function verifiedGenerations(destination, key, vault, newerThan) {
+  const names = (await fs.readdir(destination)).filter(name => GENERATION.test(name)).sort().reverse();
+  demand(names.every(name => Number(name.split('-')[1]) < newerThan));
+  for (const name of names) await weeklyGeneration(destination, name, name, key, vault);
+  return names;
+}
+
+async function pruneGenerations(destination, names) {
+  for (const name of names) {
+    const retired = path.join(destination, '.retired-' + name);
+    await fs.rename(path.join(destination, name), retired);
+    await syncDirectory(destination);
+    await fs.unlink(path.join(retired, 'bundle.enc'));
+    await fs.unlink(path.join(retired, 'receipt.json'));
+    await fs.rmdir(retired);
+  }
+  await syncDirectory(destination);
+}
+
+async function createBackupInternal({destination, roots, key, vault, transactionID, keep = 2, captureKind, mode,
   sourceCheck = async () => {}, verifyCapture = async () => {}, emptyDirectoryProofs = []}) {
   demand(typeof vault === 'string' && vault.length > 0 && typeof transactionID === 'string' && transactionID.length > 0 &&
     Number.isSafeInteger(keep) && keep >= 2 && keep <= 100 && Object.keys(roots).sort().join() === ROOTS.join() &&
-    ['orderly', 'crash-recovery'].includes(captureKind) && prune === (captureKind === 'orderly') &&
+    ['publish', 'stage', 'recovery'].includes(mode) &&
     typeof sourceCheck === 'function' && typeof verifyCapture === 'function');
-  await realDirectory(destination);
-  const destinationInfo = await fs.stat(destination);
-  demand((destinationInfo.mode & 0o077) === 0 && destinationInfo.uid === process.getuid());
   for (const root of ROOTS) {
     await realDirectory(roots[root]);
     demand(!overlaps(destination, roots[root]));
     for (const other of ROOTS) if (other !== root) demand(!overlaps(roots[root], roots[other]));
   }
-  const lock = path.join(destination, '.backup-lock');
-  await fs.mkdir(lock, {mode: 0o700}); // NFS-atomic; never steal a stale lock.
-  try {
+  return withDestinationLock(destination, async () => {
     const createdAt = Date.now();
     const existing = (await fs.readdir(destination)).filter(name => GENERATION.test(name));
     // A backwards/equal clock must not make pruning immediately delete the new
@@ -302,44 +348,19 @@ async function createBackupInternal({destination, roots, key, vault, transaction
     try { await receiptFile.writeFile(JSON.stringify(receipt)); await receiptFile.sync(); }
     finally { await receiptFile.close(); }
     await syncDirectory(temporary);
-    await fs.rename(temporary, path.join(destination, generation));
+    const entry = mode === 'stage' ? '.pending-' + generation : generation;
+    await fs.rename(temporary, path.join(destination, entry));
     await syncDirectory(destination);
     // Exceptional recovery captures are not weekly successes. Never prune any
     // generation in this path or silently promote it to an orderly backup.
-    if (!prune) return receipt;
-
-    // Verify ALL published generations before pruning ANY. Corrupt/unknown old
-    // receipts, wrong keys or interrupted reads preserve every existing backup.
-    const successes = (await fs.readdir(destination)).filter(name => GENERATION.test(name)).sort().reverse();
-    for (const name of successes) {
-      const directory = path.join(destination, name);
-      await realDirectory(directory);
-      const receiptPath = path.join(directory, 'receipt.json');
-      demand((await fs.lstat(receiptPath)).isFile());
-      const old = JSON.parse(await fs.readFile(receiptPath, 'utf8'));
-      demand(old.version === 1 && old.generation === name && old.vault === vault &&
-        (old.captureKind === undefined || old.captureKind === 'orderly'));
-      const result = await verifyArchive(path.join(directory, 'bundle.enc'), key, old);
-      demand(result.inventorySHA256 === old.inventorySHA256);
+    if (mode === 'publish') {
+      const names = (await fs.readdir(destination)).filter(name => GENERATION.test(name)).sort().reverse();
+      demand(names[0] === generation);
+      for (const name of names) await weeklyGeneration(destination, name, name, key, vault);
+      await pruneGenerations(destination, names.slice(keep));
     }
-    for (const name of successes.slice(keep)) {
-      // Deliberately remove only known files in our exact generation namespace;
-      // unexpected extra files stop pruning instead of recursive broad deletion.
-      const directory = path.join(destination, name);
-      demand((await fs.readdir(directory)).sort().join() === 'bundle.enc,receipt.json');
-      const retired = path.join(destination, '.retired-' + name);
-      await fs.rename(directory, retired);
-      await syncDirectory(destination);
-      await fs.unlink(path.join(retired, 'bundle.enc'));
-      await fs.unlink(path.join(retired, 'receipt.json'));
-      await fs.rmdir(retired);
-    }
-    await syncDirectory(destination);
     return receipt;
-  } finally {
-    await fs.rmdir(lock);
-    await syncDirectory(destination);
-  }
+  });
 }
 
 function sanitized(error) {
@@ -353,10 +374,35 @@ export async function verifyArchive(...args) {
   try { return await verifyArchiveInternal(...args); } catch (error) { throw sanitized(error); }
 }
 export async function createBackup(options) {
-  try { return await createBackupInternal({...options, captureKind: 'orderly', prune: true, emptyDirectoryProofs: []}); }
+  try { return await createBackupInternal({...options, captureKind: 'orderly', mode: 'publish', emptyDirectoryProofs: []}); }
   catch (error) { throw sanitized(error); }
 }
 export async function createRecoveryCapture(options) {
-  try { return await createBackupInternal({...options, captureKind: 'crash-recovery', prune: false}); }
+  try { return await createBackupInternal({...options, captureKind: 'crash-recovery', mode: 'recovery'}); }
   catch (error) { throw sanitized(error); }
+}
+
+// Only the coordinated caller may supply the independently attested, empty
+// ext4 lost+found. A pending generation never participates in retention.
+export async function stageWeeklyBackup(options) {
+  try { return await createBackupInternal({...options, captureKind: 'orderly', mode: 'stage'}); }
+  catch (error) { throw sanitized(error); }
+}
+
+export async function publishWeeklyBackup({destination, key, vault, transactionID, generation, inventorySHA256, keep = 2}) {
+  try {
+    demand(GENERATION.test(generation) && Number.isSafeInteger(keep) && keep >= 2 && keep <= 100);
+    return await withDestinationLock(destination, async () => {
+      const pending = '.pending-' + generation;
+      const receipt = await weeklyGeneration(destination, pending, generation, key, vault);
+      demand(receipt.transactionID === transactionID && receipt.captureKind === 'orderly' &&
+        receipt.inventorySHA256 === inventorySHA256);
+      const older = await verifiedGenerations(destination, key, vault, Number(generation.split('-')[1]));
+      await fs.rename(path.join(destination, pending), path.join(destination, generation));
+      await syncDirectory(destination);
+      await weeklyGeneration(destination, generation, generation, key, vault);
+      await pruneGenerations(destination, older.slice(keep - 1));
+      return {...receipt, verifiedGenerations: [generation, ...older.slice(0, keep - 1)]};
+    });
+  } catch (error) { throw sanitized(error); }
 }

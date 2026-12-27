@@ -265,6 +265,7 @@ async function main() {
   // Suppress unreviewed application logs: upstream output can contain settings
   // or note content. Application-specific sanitized health is a separate gate.
   const child = spawn(command, args, { detached: true, stdio: 'ignore' });
+  child.on('spawn', () => console.error('PILOT_GUARD_CHILD_STARTED'));
   let stopping = false;
   let failedStop = false;
   let busy = false;

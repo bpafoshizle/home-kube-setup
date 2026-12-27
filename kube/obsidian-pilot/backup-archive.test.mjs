@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {randomBytes, createCipheriv} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
-import {createBackup, createRecoveryCapture, verifyArchive} from './backup-archive.mjs';
+import {createBackup, createRecoveryCapture, publishWeeklyBackup, stageWeeklyBackup, verifyArchive} from './backup-archive.mjs';
 
 async function fixture(t) {
   const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'pilot-backup-test-')));
@@ -122,6 +122,48 @@ test('latest two successful backups retained; failed capture preserves both', as
   await fs.symlink('/outside', path.join(options.roots.vault, 'unsafe-link'));
   await assert.rejects(createBackup({...options, transactionID: 'failed'}));
   assert.deepEqual(await generations(options.destination), [second.generation, third.generation].sort());
+});
+
+test('weekly capture remains pending until resume permits independent publication', async t => {
+  const {options} = await fixture(t);
+  const first = await createBackup(options);
+  const second = await createBackup({...options, transactionID: 'second'});
+  const pending = await stageWeeklyBackup({...options, transactionID: 'weekly'});
+  assert.deepEqual(await generations(options.destination), [first.generation, second.generation]);
+  await assert.rejects(publishWeeklyBackup({...options, ...pending, transactionID: 'other'}));
+  await assert.rejects(publishWeeklyBackup({...options, ...pending, inventorySHA256: 'wrong'}));
+  assert.deepEqual(await generations(options.destination), [first.generation, second.generation]);
+  const receipt = await publishWeeklyBackup({...options, ...pending});
+  assert.deepEqual(receipt.verifiedGenerations, [pending.generation, second.generation]);
+  assert.deepEqual(await generations(options.destination), [second.generation, pending.generation]);
+});
+
+test('weekly publication verifies retained ciphertext and cannot count a disguised crash capture', async t => {
+  const {options} = await fixture(t);
+  const crash = await createRecoveryCapture(options);
+  const receiptPath = path.join(options.destination, crash.generation, 'receipt.json');
+  const {captureKind, ...withoutClassification} = crash;
+  await fs.writeFile(receiptPath, JSON.stringify(withoutClassification));
+  const pending = await stageWeeklyBackup({...options, transactionID: 'weekly'});
+  await assert.rejects(publishWeeklyBackup({...options, ...pending}));
+  assert.deepEqual(await generations(options.destination), [crash.generation]);
+});
+
+test('corrupt pending or older weekly ciphertext cannot evict an existing generation', async t => {
+  const {options} = await fixture(t);
+  const first = await createBackup(options);
+  const second = await createBackup({...options, transactionID: 'second'});
+  const pending = await stageWeeklyBackup({...options, transactionID: 'weekly'});
+  for (const name of [first.generation, '.pending-' + pending.generation]) {
+    const file = path.join(options.destination, name, 'bundle.enc');
+    const good = await fs.readFile(file);
+    const broken = Buffer.from(good);
+    broken[40] ^= 1;
+    await fs.writeFile(file, broken);
+    await assert.rejects(publishWeeklyBackup({...options, ...pending}));
+    assert.deepEqual(await generations(options.destination), [first.generation, second.generation]);
+    await fs.writeFile(file, good);
+  }
 });
 
 test('corrupted older successful backup blocks pruning; does not displace good copies', async t => {

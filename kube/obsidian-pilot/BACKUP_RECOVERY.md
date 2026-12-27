@@ -8,12 +8,17 @@ capture or exact-UID proof into clean weekly backup or restart authority. The
 future coordinated backup/recovery caller must validate; no recovery tool was
 repurposed and the archive format did not change.
 
-Implementation in progress: an explicitly approved exceptional recovery Job
+**Weekly implementation checkpoint:** The [weekly runner](WEEKLY_BACKUP.md)
+coordinates clean stop, guarded capture, same-worker resume and encrypted
+publication/retention. It is opt-in for a separate scoped synthetic pilot and
+has local tests only. There have been **zero runtime weekly generations**.
+
+An explicitly approved exceptional recovery Job
 captured real stopped state on **2026-11-07**. See
 [artifact and full evidence](RECOVERY_CAPTURE_2026-11-07.md). It is **crash-consistent,
 not a clean weekly backup or runnable restore**. A protected independent key and
-separate Retain NAS destination exist; no weekly maintenance controller, schedule
-or pilot application restore has been implemented. The approved contract is
+separate Retain NAS destination exist for that capture. The full pilot
+application restore drill remains open. The approved contract is
 [storage/recovery issue 70](https://github.com/bpafoshizle/home-kube-setup/issues/70#issuecomment-6254996127).
 
 The [2026-11-01 incident](STORAGE_INCIDENT_2026-11-01.md) interrupted the pilot;
@@ -113,15 +118,15 @@ ungated/already-assigned candidates and unverified backup publication. It checks
 storage bindings before release; actual mount/state validation must still run
 inside the released Pod before capture/application startup.
 
-This is **not a controller**: it neither collects evidence nor acquires leases,
-checks live sessions, patches gates, mounts storage, writes archives or restores
-data. The future adapter must collect trustworthy fresh evidence under an
-exclusive transaction and apply UID/resourceVersion-tested patches. Pure-policy
-success cannot establish real-world fencing or runtime backup acceptance.
+The policy itself neither collects evidence nor acts on Kubernetes. The new
+runner collects fresh evidence, holds an exclusive transaction and uses
+UID/resourceVersion-tested patches. Local policy and runner tests cannot
+establish real-world fencing or runtime backup acceptance.
 
 ## Encrypted archive core (local qualification only)
 
-`backup-archive.mjs` exports `createBackup`, `createRecoveryCapture` and `verifyArchive`, with no CLI,
+`backup-archive.mjs` exports `createBackup`, `createRecoveryCapture`, `verifyArchive`,
+`stageWeeklyBackup` and `publishWeeklyBackup`, with no CLI,
 Kubernetes access, automatic ownership release or default live paths. Callers must
 first establish stopped applications, verified roots/mounts and exclusive ownership.
 The exceptional capture Pod independently verified mount/state guards. Unit
@@ -154,7 +159,8 @@ tests use only disposable local synthetic directories and ephemeral test keys.
 The exceptional `createRecoveryCapture` seals `captureKind: crash-recovery`, never
 prunes generations and does not count toward clean weekly retention. Independent
 extraction and source checks can run **before atomic publication**. Only this API
-accepts a narrowly attested empty `cortex/lost+found` traversal: an independent
+and the weekly staging adapter accept a narrowly attested empty
+`cortex/lost+found` traversal: an independent
 root-side read must establish emptiness on the read-only filesystem and bind
 exact metadata/owner to the transaction. Changes refuse capture; no arbitrary
 directory, EACCES fallback or application-state omission is permitted. Normal
