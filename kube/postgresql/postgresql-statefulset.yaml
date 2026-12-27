@@ -19,7 +19,7 @@ spec:
     spec:
       containers:
         - name: postgresql
-          image: pgvector/pgvector:pg17
+          image: pgvector/pgvector:1.0.0-pg17-bookworm
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 5432
