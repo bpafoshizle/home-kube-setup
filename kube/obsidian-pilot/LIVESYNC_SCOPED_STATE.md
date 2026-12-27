@@ -125,3 +125,47 @@ found Bound to the expected fresh Synology path. Its exact PVC/PV binding and
 the absence of Pods were verified before deleting the scratch claim and waiting
 for its PV to disappear. The original scratch namespace and class were then
 removed.
+
+## December 27 retest — bounded pass
+
+The fresh test namespace was `obsidian-scope-2f214034c0`. The two scratch PVs
+were `pvc-90aedc38-73f6-4391-a875-97e7d50c6418` (vault) and
+`pvc-30c4dcbd-71d3-4493-88b8-3f0de9a80eff` (LiveSync state), separate
+Synology NFS roots on `lynott`. The ARM64 worker was `bletchley002`.
+Disposable CouchDB 3.5.1 used its own pod-local data volume and credentials,
+with an authenticated Pod IP and no Service or ingress. Anonymous access was
+refused; no NetworkPolicy enforcement was assumed.
+
+- Bootstrap UID `232c3a20-b0b1-4cf5-b828-4a45b1334d2b` verified both mounts
+  before writing. Two independently seeded fetch clients matched the note
+  bytes before and after a watched edit. The first stop command could not
+  invoke `kill` as an executable in this image. Readback verified the same
+  Pod and Node process were still running; sending `SIGTERM` with the shell
+  builtin then yielded actual container exit **0**. No replacement owner was
+  released between those stop attempts.
+- The checks Pod inspected the stopped bootstrap state before stamping the
+  receipt. The queue parsed with zero entries and the edited note matched
+  byte-for-byte. Disposable copies yielded `STATE_PATH_MISSING` for missing,
+  wrong-scope and legacy-only state, and `STATE_JSON_INVALID` for a malformed
+  active KV file. These exercised the production verifier with copy-path
+  substitution. Actual wrapper refusal before child launch was covered
+  separately by the local pinned-image smoke test.
+- The two guarded application Pods (`23f0cad8-fdd8-43db-b484-fddd716607fb`,
+  then `dab797b9-47f3-4378-840a-37d65755e020`) used distinct exact-UID grants
+  on the same worker. The first Pod was gone and its worker mounts were
+  verified absent before the second Pod took ownership. Both loaded the
+  existing scoped state, read the edited note exactly, verified parseable
+  state and an empty queue, and exited **0** with the clean guard shutdown
+  diagnostic after a deliberate `SIGTERM`. An additional fresh peer fetched
+  the exact edited bytes after the same-worker remount.
+- Both scratch namespaces/classes, all three scratch PVs across the two
+  attempts and the selected worker's scratch mounts were verified absent.
+  The selected worker's bounded kernel log had zero matching NFS, iSCSI,
+  ext4 or block-I/O error lines from fresh namespace creation through cleanup.
+  The original Deployment still read **0/0**.
+
+This passes the bounded LiveSync-only NFS/watcher/guard retest. The stops
+were explicit container signals with actual exit readback; this did not
+qualify Deployment scale-down orchestration, crash durability, Cortex/iSCSI,
+weekly backups or full restore. The next implementation gate is the weekly
+clean maintenance/controller workflow and two verified successful generations.

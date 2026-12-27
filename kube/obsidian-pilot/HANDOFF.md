@@ -1,5 +1,15 @@
 # Disposable pilot — session handoff (2026-11-08)
 
+## Latest checkpoint — 2026-12-27
+
+The [isolated LiveSync 1.0.52 retest passed](LIVESYNC_SCOPED_STATE.md#december-27-retest--bounded-pass)
+after NAS connectivity was restored. Fresh Synology NFS roots passed exact
+fetches, a watched edit, two guarded exit-0 stops across a same-worker remount,
+and verified cleanup. The held pilot itself was not restarted and still reads
+**0/0**; the December 1 safety boundary below still applies. The next
+implementation gate is coordinated weekly clean backups with actual stop,
+capture and resume evidence and two verified successful generations.
+
 ## Superseding handoff — 2026-12-01
 
 The [execution map](https://github.com/bpafoshizle/home-kube-setup/issues/67)
