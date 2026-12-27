@@ -67,7 +67,7 @@ Detailed technical guides and historical maintenance logs have been migrated to 
 ### Core Commands
 - **Run Setup**: `./deploy/01-run-kube-playbook.sh`
 - **Check Cluster Health**: `kubectl get nodes -o wide`
-- **Dashboard Access**: `source deploy/04-01-deploy-kubernetes-dashboard.sh`
+- **Dashboard Access**: `./deploy/04-01-deploy-headlamp.sh` (`https://homelab-headlamp.tail55ae3f.ts.net`)
 
 ---
 

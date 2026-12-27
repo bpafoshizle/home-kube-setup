@@ -103,8 +103,8 @@ Task `Check if a reboot is needed` failed due to the deprecated `get_md5` parame
 ### Core Infrastructure Upgrade Plan (GitHub Issues)
 Tracked on `bpafoshizle/home-kube-setup`:
 - **#94** — Master Roadmap: Core Infrastructure Upgrade Roadmap (Dec 2026)
-- **#88** — Investigate Synology NAS (`lynott`) NFS outage, finish quick-win rollouts, audit high pod restarts
-- **#93** — Clean up archived workloads (`kubernetes-dashboard` archived Jan 2026; `jackett` archived 2019) & broken Helm repos
+- **#88** — Investigate Synology NAS (`lynott`) NFS outage, finish quick-win rollouts, audit high pod restarts *(quick wins completed)*
+- **#93** — Clean up archived workloads (`kubernetes-dashboard` replaced with **Headlamp `0.47.0`** at `https://homelab-headlamp.tail55ae3f.ts.net` via Tailscale Ingress; `jackett` uninstalled and `/jackett` removed from `media-ingress` since Prowlarr handles all indexers; broken 404 Helm repos `kubernetes-dashboard` & `bananaspliff` removed) — **Completed 2026-12-26**
 - **#90** — Upgrade core networking & cluster utilities: Flannel (`v0.26.2` → `v0.29.0`), MetalLB (`v0.13.9` → `v0.16.2`), `metrics-server` (`v0.5.2` → `v0.9.2`, off `k8s.gcr.io`), `nfs-subdir-external-provisioner` (off `k8s.gcr.io`)
 - **#91** — Upgrade `cert-manager` (`v1.11.0` → `v1.22.0`; 0 active `Certificate` objects)
 - **#92** — Retire `ingress-nginx` (`1.7.0`, archived Mar 2026) and migrate `media/media-ingress`
