@@ -29,7 +29,7 @@ app-template:
         init-config:
           image:
             repository: ghcr.io/openclaw/openclaw
-            tag: "2026.10.8"
+            tag: "2026.12.21"
           command:
             - sh
             - -c
@@ -250,7 +250,7 @@ app-template:
             # -- Container image repository
             repository: ghcr.io/openclaw/openclaw
             # -- Container image tag
-            tag: "2026.10.8"
+            tag: "2026.12.21"
             # -- Image pull policy
             pullPolicy: IfNotPresent
           command:
@@ -329,6 +329,7 @@ app-template:
             repository: zenika/alpine-chrome
             # -- Chromium image tag
             tag: "124"
+            pullPolicy: Always
           command:
             - chromium-browser
           args:

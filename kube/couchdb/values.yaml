@@ -21,7 +21,7 @@ erlangCookieKey: "erlangCookie"
 # -- CouchDB image
 image:
   repository: couchdb
-  tag: 3.5.1
+  tag: 3.5.4
   pullPolicy: IfNotPresent
 
 # -- Persistent storage on Synology NAS via NFS

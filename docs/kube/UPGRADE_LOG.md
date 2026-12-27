@@ -78,3 +78,35 @@ Encountered `sudo: a password is required` when running `local_action` tasks (dr
 ### 99-update.yml Deprecation
 Task `Check if a reboot is needed` failed due to the deprecated `get_md5` parameter in the `stat` module.
 - **Fix**: Removed `get_md5: no` from the playbook as it is no longer supported in newer Ansible versions.
+
+---
+
+## 2026-12-26 Service Audit & Upgrade Campaign
+
+### Quick-Win Application Upgrades
+| Service | Namespace | From | To | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **Tailscale Operator & 11 proxies** | `tailscale` | `v1.94.2` | `v1.106.6` | **Completed** (`helm upgrade --reuse-values --version 1.106.6`; operator + all 11 `ts-*` StatefulSets `1/1 Ready`) |
+| **CouchDB** | `couchdb` | `3.5.1` | `3.5.4` | **Completed** (`kube/couchdb/values.yaml` bumped, Helm rev 3; `couchdb-couchdb-0` `1/1 Ready`) |
+| **OpenClaw** (`openclaw` + `openclaw-citepulse`) | `openclaw`, `openclaw-citepulse` | `2026.10.8` | `2026.12.21` | **Completed** (chart bumped + `alpine-chrome:124` `pullPolicy: Always` pulled Sep 2026 rebuild; both pods `2/2 Ready` after in-place SQLite/config migration) |
+| **signal-cli** | `openclaw` | `0.100` | `0.102` | **Completed** (`0.102` switched container default to non-root `USER signal-api` UID 1000, causing `setpriv: initgroups failed: Operation not permitted`; updated `kube/openclaw/signal-cli-personal.yaml` to exec `signal-cli` directly as UID 1000; `1/1 Ready`) |
+| **RustDesk Server** (`hbbs`/`hbbr`) | `rustdesk-server` (Helm in `default`) | `1.1.10-3` | `1.1.16` | **Completed** (chart bumped to `0.0.3` / `1.1.16`, Helm rev 2 + `expose-rustdesk.yaml` re-applied; both pods `1/1 Ready`) |
+| **PostgreSQL (`pgvector`)** | `postgresql` | `pg17` (PG `17.7` Debian 12 bookworm, Apr 2026) | `1.0.0-pg17-bookworm` (PG `17.12` Debian 12 bookworm, Dec 2026) | **Completed** (`kube/postgresql/postgresql-statefulset.yaml` pinned to `1.0.0-pg17-bookworm` because upstream `:pg17` moved to Debian 13 `trixie`, avoiding a glibc collation version mismatch; `postgresql-0` `1/1 Ready`) |
+| **OpenCode** | `opencode` | `:latest` (Apr 2026) | `:latest` (`v2.6.7`, `sha256:de0dcdfb…`, Dec 2026) | **Completed** (`kubectl rollout restart deploy/opencode -n opencode`; `1/1 Ready`) |
+| **Transmission OpenVPN** | `media` | `:latest` (stale digest) | `:latest` (`v5.5.2`, `sha256:845fe4f7…`, Aug 2026) | **Completed** (patched `imagePullPolicy: Always` on Deployment; `1/1 Ready`) |
+
+### Incident: Synology NAS (`lynott`) Unreachable (Resolved)
+- **Root cause**: Physical cable on Synology NAS `lynott` (`192.168.0.43`) had been unplugged (defeating the UPS).
+- **Symptoms**: NFS-backed pods hung in `Terminating` during rollouts, and `rust-hbbr-service` logged `mount.nfs: No route to host for lynott:/volume1/kubedata1/...`. Also explains the clustered restarts around `2026-12-25T01:33Z` on `postgresql-0` (674 restarts, exit 137), `couchdb-couchdb-0` (267 restarts), and `signal-cli` (56 restarts, exit 127).
+- **Resolution**: Once `lynott` was reconnected (~3.7 ms ping), all hung NFS mounts recovered cleanly without force-deleting pods and all 8 quick-win service upgrades completed. Residual high-restart / cable-resilience follow-up tracked in GitHub issue `#88`.
+
+### Core Infrastructure Upgrade Plan (GitHub Issues)
+Tracked on `bpafoshizle/home-kube-setup`:
+- **#94** — Master Roadmap: Core Infrastructure Upgrade Roadmap (Dec 2026)
+- **#88** — Investigate Synology NAS (`lynott`) NFS outage, finish quick-win rollouts, audit high pod restarts
+- **#93** — Clean up archived workloads (`kubernetes-dashboard` archived Jan 2026; `jackett` archived 2019) & broken Helm repos
+- **#90** — Upgrade core networking & cluster utilities: Flannel (`v0.26.2` → `v0.29.0`), MetalLB (`v0.13.9` → `v0.16.2`), `metrics-server` (`v0.5.2` → `v0.9.2`, off `k8s.gcr.io`), `nfs-subdir-external-provisioner` (off `k8s.gcr.io`)
+- **#91** — Upgrade `cert-manager` (`v1.11.0` → `v1.22.0`; 0 active `Certificate` objects)
+- **#92** — Retire `ingress-nginx` (`1.7.0`, archived Mar 2026) and migrate `media/media-ingress`
+- **#89** — Upgrade Kubernetes `v1.33.6` (EOL 2026-06-28) → `v1.38.0` (stepped via `1.34` → `1.35` → `1.36` → `1.37` → `1.38`) and align Ubuntu 24.04 kernels
+
