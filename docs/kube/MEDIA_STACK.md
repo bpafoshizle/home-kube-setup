@@ -1,19 +1,16 @@
 # Media Stack Configuration
 
-This document covers the deployment and configuration of self-hosted media services (Plex, Transmission, Radarr, etc.) using Helm and Ingress controllers.
+This document covers the architecture, deployment, and maintenance of the self-hosted media services in the `media` namespace. Helm charts and per-app values live in the companion repository [`bpafoshizle/home-kube-media`](https://github.com/bpafoshizle/home-kube-media); cluster networking and Tailscale Ingress live in this repository.
 
 ## Networking Infrastructure
 
 ### MetalLB (Load Balancer)
-MetalLB provides virtual IPs from a local address pool for services of type `LoadBalancer`.
+MetalLB provides virtual IPs (`192.168.0.200`–`192.168.0.250`) in Layer 2 mode (`frrk8s.enabled=false`).
 
-**Installation**:
+**Installation / Upgrade**:
 ```bash
-source kube/metallb-nginx-certmanager/00-install-metallb.sh
+./kube/metallb-nginx-certmanager/00-install-metallb.sh
 ```
-
-**Configuration**:
-Modern MetalLB uses a custom `values.yaml` for IP address pooling. Listener pods run on each node to handle ARP requests for the virtual IPs.
 
 ### Tailscale Managed Ingress
 Replaces the retired `ingress-nginx` controller (migrated 2026-12-26, `#92`). Routes external HTTPS traffic to the media stack over the Tailscale tailnet with automatic Let's Encrypt certificates.
@@ -32,16 +29,40 @@ kubectl apply -f kube/media/media-ingress.yaml
 ---
 
 ## Application Stack
-The media center follows a pattern of deploying via Helm charts, often persisting data to the Synology NAS via the dynamic NFS provisioner.
 
-### Supported Applications
-- **Transmission OpenVPN**: Torrent client
-- **Prowlarr**: Indexer manager (replaced archived Jackett, `#93`)
-- **Radarr / Sonarr**: Media automation and management
+All workloads share a dynamically provisioned NFS PVC (`media-lynott` on `managed-nfs-storage`, backed by Synology NAS `lynott`).
+
+| App | Upstream Image | Helm Source | Purpose |
+| :--- | :--- | :--- | :--- |
+| **Prowlarr** | `lscr.io/linuxserver/prowlarr:latest` | `home-kube-media/helm/charts/prowlarr` | Indexer manager (replaced archived Jackett, `#93`) |
+| **Radarr** | `lscr.io/linuxserver/radarr:latest` | `home-kube-media/helm/charts/radarr` | Movie automation |
+| **Sonarr** | `lscr.io/linuxserver/sonarr:latest` | `home-kube-media/helm/charts/sonarr` | TV automation |
+| **Transmission OpenVPN** | `haugene/transmission-openvpn:latest` | `utkuozdemir/transmission-openvpn` | VPN-tunneled torrent client |
+
+### Image Sourcing (No Custom GHCR Middleman)
+As of **2026-12-27**, Prowlarr, Radarr, and Sonarr pull official multi-arch (`amd64`/`arm64`) images directly from `lscr.io/linuxserver/*:latest` with `imagePullPolicy: Always` and `512Mi` memory limits.
+
+Previously, `home-kube-media` wrapped pinned `arm64v8-*` LinuxServer tags in 1-line `docker/` Dockerfiles, rebuilt them in GitHub Actions to private GHCR (`ghcr.io/bpafoshizle/home-kube-media/*`), and required a `ghcr-docker-home-kube-media` `imagePullSecret`. Those wrappers, workflows, and the pull secret have been removed because official LinuxServer images publish native `linux/arm64` manifests publicly.
 
 ---
 
-## Setup Requirements
-1. **Helm**: Installed locally (`brew install helm`).
-2. **Stable Repo**: `helm repo add stable https://charts.helm.sh/stable`.
-3. **Storage**: Dynamic NFS provisioner must be active (see `MAINTENANCE.md`).
+## Upgrading Media Apps
+
+Because all four apps track `:latest` with `imagePullPolicy: Always`, pulling the newest upstream releases only requires a rollout restart:
+
+```bash
+kubectl rollout restart deploy/prowlarr deploy/radarr deploy/sonarr deploy/transmission-transmission-openvpn -n media
+```
+
+To apply Helm chart or values changes from [`bpafoshizle/home-kube-media`](https://github.com/bpafoshizle/home-kube-media):
+```bash
+cd ../home-kube-media
+./deploy/06-01-deploy-media.sh
+```
+
+---
+
+## Prerequisites
+1. **Helm** v3 installed locally (`brew install helm`).
+2. **Storage**: Dynamic NFS provisioner active on `managed-nfs-storage` (see `MAINTENANCE.md`).
+3. **Tailscale Operator**: Running in the `tailscale` namespace for HTTPS Ingress (`deploy/09-deploy-tailscale.sh`).

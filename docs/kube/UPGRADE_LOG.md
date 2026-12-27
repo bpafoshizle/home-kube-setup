@@ -123,6 +123,14 @@ Tracked on `bpafoshizle/home-kube-setup`:
   - Renewed all 11 control-plane & etcd certificates (were expiring `Dec 30, 2026`; now valid through **`Dec 27, 2027`**) and updated `ansible/04-upgrade-kube.yml` to renew certs, refresh local/remote `kubeconfig`, add retry on post-restart `uncordon` (API server RBAC warmup race), and run `kubecompute` with `serial: 1`.
   - Updated `ansible/99-update.yml` to rolling `serial: 1` with `drain`/`reboot`/`uncordon` + `crictl rmi --prune`, aligning all 5 nodes on **Ubuntu 24.04.5 LTS** and kernel **`6.8.0-1068-raspi`** while freeing disk space (`bletchley003` dropped 80% → 35%).
 
+### 2026-12-27 Media Stack Direct-Image Migration (`home-kube-media`)
+- Removed redundant 1-line `docker/` wrapper images, GHCR build workflows, and the private `ghcr-docker-home-kube-media` `imagePullSecret` in `bpafoshizle/home-kube-media`.
+- Upgraded live Helm releases directly onto official multi-arch `lscr.io/linuxserver/*:latest` (`pullPolicy: Always`, `512Mi` memory limit, SQLite DBs backed up in `/config/pre-upgrade-2026-12-27/`):
+  - **Prowlarr**: `1.24.3.4754-ls89` (Oct 2024) → **`3.2.1.5871-ls174`** (Dec 22, 2026)
+  - **Radarr**: `5.12.2.9335-ls242` (Oct 2024) → **`7.1.2.11103-ls332`** (Dec 23, 2026)
+  - **Sonarr**: `4.0.9.2244-ls257` (Oct 2024) → **`4.0.20.3014-ls11`** (Dec 26, 2026)
+- Verified all 3 DB migrations and Tailscale HTTPS endpoints (`https://homelab-media.tail55ae3f.ts.net/{prowlarr,radarr,sonarr}`), deleted `secret/ghcr-docker-home-kube-media`, and updated both `home-kube-media/README.md` and `docs/kube/MEDIA_STACK.md`.
+
 ### Troubleshooting Note: `kube-controller-manager` Panic During MetalLB Upgrade (`v1.33.6`)
 - **Symptoms**: During the MetalLB `v0.13.9` → `v0.16.2` upgrade, `kube-controller-manager-bletchley001` entered `CrashLoopBackOff` with `panic: runtime error: index out of range [0] with length 0` at `endpoints_controller.go:223` (`svc.Spec.IPFamilies[0]`) on the 50-byte Service key `kube-system/nginx-ingress-ingress-nginx-controller` (created Apr 2023), stalling the `metallb-speaker` DaemonSet rollout and leaving both old (`v0.13.9`) and new (`v0.16.2`) MetalLB controllers running.
 - **Fix**: Deleted the stale `v0.13.9` `metallb-controller` pod and explicitly patched `ipFamilies: ["IPv4"]` + `ipFamilyPolicy: "SingleStack"` onto `kube-system/nginx-ingress-ingress-nginx-controller` so etcd persisted the defaulted fields. `kube-controller-manager` immediately recovered (`1/1 Running`) and the MetalLB `v0.16.2` rollout completed cleanly.
