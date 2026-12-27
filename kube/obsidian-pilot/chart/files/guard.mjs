@@ -2,7 +2,7 @@
 // This is NOT fencing: every new Pod must also be operator-released BEFORE
 // scheduling/mounting. An unreachable former worker must be physically fenced.
 import * as fs from 'node:fs/promises';
-import { realpathSync } from 'node:fs';
+import { constants, realpathSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
@@ -50,7 +50,7 @@ export function parseMounts(text) {
     requireCondition(before && after, 'MOUNTINFO_INVALID');
     const left = before.split(' ');
     const right = after.split(' ');
-    return { path: unescapeMount(left[4]), type: right[0], source: unescapeMount(right[1]) };
+    return { path: unescapeMount(left[4]), type: right[0], source: unescapeMount(right[1]), device: left[2] };
   });
 }
 
@@ -111,7 +111,7 @@ async function verifyObservedFiles(config, io) {
   }
 }
 
-// LiveSync CLI 1.0.52 hashes the internal LevelDB vault name and the canonical
+// Scoped LiveSync hashes the internal LevelDB vault name and the canonical
 // vault mount path, NOT the remote CouchDB database name or the host/PVC path.
 const livesyncDatabaseBase = 'headless-vault';
 const livesyncVaultPath = '/vault';
@@ -119,7 +119,7 @@ const sha256 = value => createHash('sha256').update(value, 'utf8').digest('hex')
 
 async function verifyScopedLiveSync(policy, config, io) {
   const root = '/data';
-  requireCondition(policy?.layout === '1.0.52' && config.observedFiles === undefined &&
+  requireCondition(['1.0.52', '1.0.58'].includes(policy?.layout) && config.observedFiles === undefined &&
     [root, livesyncVaultPath].every(path => config.mounts.some(mount => mount.path === path)) &&
     [policy.database, policy.uri, policy.user].every(value => typeof value === 'string' && value.length > 0),
     'STATE_CONFIG_INVALID');
@@ -175,7 +175,36 @@ async function verifyScopedLiveSync(policy, config, io) {
   // watcher before stamping initialized state. No scan, import or fallback.
   const runtime = '.livesync/runtime';
   const scope = `${runtime}/scopes/${sha256(databaseName)}/${sha256(livesyncVaultPath)}`;
-  await json(`${scope}/keyvalue-db.json`, record);
+  if (policy.layout === '1.0.58') {
+    const mount = config.mounts.find(entry => entry.path === root);
+    requireCondition(mount.types.length === 1 && mount.types[0] === 'ext4' &&
+      mount.identity.lun_uuid && mount.identity.filesystem_uuid, 'STATE_CONFIG_INVALID');
+    try {
+      await io.lstat(`${root}/${scope}/keyvalue-db.json`);
+      throw new Error('LIVESYNC_RECONSTRUCTION_PRESENT');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    const {path, stat} = await file(`${scope}/keyvalue-db.sqlite`);
+    requireCondition(stat.size >= 512, 'REQUIRED_STATE_SHAPE_INVALID');
+    const fd = await io.open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const header = Buffer.alloc(101);
+      const {bytesRead} = await fd.read(header, 0, header.length, 0);
+      const encodedPageSize = header.readUInt16BE(16);
+      const pageSize = encodedPageSize === 1 ? 65536 : encodedPageSize;
+      requireCondition(bytesRead === header.length && header.subarray(0, 16).equals(Buffer.from('SQLite format 3\0')) &&
+        pageSize >= 512 && pageSize <= 65536 && (pageSize & (pageSize - 1)) === 0 &&
+        stat.size >= pageSize && stat.size % pageSize === 0 &&
+        header[18] === 2 && header[19] === 2 &&
+        header[21] === 64 && header[22] === 32 && header[23] === 32 && [5, 13].includes(header[100]),
+        'REQUIRED_STATE_SHAPE_INVALID');
+    } finally {
+      await fd.close();
+    }
+  } else {
+    await json(`${scope}/keyvalue-db.json`, record);
+  }
   const eventTypes = ['CREATE', 'CHANGED', 'DELETE', 'RENAME', 'INTERNAL'];
   function storageEvent(entry) {
     if (!record(entry)) return false;
@@ -196,24 +225,37 @@ async function verifyScopedLiveSync(policy, config, io) {
   requireCondition((await file(`${level}/${manifest.trimEnd()}`)).stat.size > 0, 'REQUIRED_STATE_ABSENT');
 }
 
+function exactRelease(config, release) {
+  return release?.vault === config.vault && release.podUID === config.podUID && release.node === config.node;
+}
+
+function blockDevice(release, role) {
+  const device = release?.blockDevices?.[role];
+  return typeof device === 'string' && /^\d+:\d+$/.test(device) ? device : null;
+}
+
 export async function verify(config, dependencies = fs) {
   const { readFile, lstat, statfs } = dependencies;
   requireCondition(config.vault && config.podUID && config.node && config.releaseFile &&
     Array.isArray(config.mounts) && config.mounts.length > 0, 'CONFIG_INVALID');
   const release = JSON.parse(await readFile(config.releaseFile, 'utf8'));
-  requireCondition(release.vault === config.vault && release.podUID === config.podUID &&
-    release.node === config.node, 'OWNER_NOT_RELEASED');
+  requireCondition(exactRelease(config, release), 'OWNER_NOT_RELEASED');
   const mounts = parseMounts(await readFile('/proc/self/mountinfo', 'utf8'));
   let warning = false;
   for (const expected of config.mounts) {
+    const attested = expected.blockRole !== undefined;
     requireCondition(expected.path && expected.marker && expected.identity &&
       Array.isArray(expected.types) && expected.types.length > 0 &&
-      typeof expected.source === 'string' && expected.source.length > 0, 'MOUNT_CONFIG_INVALID');
+      (attested ? ['sync', 'cortex'].includes(expected.blockRole) && expected.types.length === 1 &&
+        expected.types[0] === 'ext4' && expected.identity.lun_uuid && expected.identity.filesystem_uuid :
+        typeof expected.source === 'string' && expected.source.length > 0), 'MOUNT_CONFIG_INVALID');
+    const device = attested ? blockDevice(release, expected.blockRole) : null;
+    requireCondition(!attested || device, 'OWNER_NOT_RELEASED');
     // Require an actual mount at this exact path, never a directory underneath
     // the image root. Reject stacked mount ambiguity instead of guessing.
     const actual = mounts.filter(mount => mount.path === expected.path);
     requireCondition(actual.length === 1 && expected.types.includes(actual[0].type) &&
-      actual[0].source === expected.source, 'EXPECTED_MOUNT_ABSENT');
+      (attested ? actual[0].device === device : actual[0].source === expected.source), 'EXPECTED_MOUNT_ABSENT');
     requireCondition(!expected.marker.includes('/') && expected.marker !== '..', 'MARKER_CONFIG_INVALID');
     const marker = `${expected.path}/${expected.marker}`;
     const markerStat = await lstat(marker);
@@ -253,6 +295,18 @@ export async function boundedCheck(operation, milliseconds) {
   }
 }
 
+async function waitForBlockGrant(config) {
+  const roles = config.mounts.filter(mount => mount.blockRole).map(mount => mount.blockRole);
+  if (!roles.length) return;
+  const deadline = Date.now() + 240000;
+  while (Date.now() < deadline) {
+    const release = await boundedCheck(() => readJsonStable(fs, config.releaseFile), 5000);
+    if (exactRelease(config, release) && roles.every(role => blockDevice(release, role))) return;
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  throw new Error('OWNER_NOT_RELEASED');
+}
+
 async function main() {
   process.umask(0o077);
   const [configFile, command, ...args] = process.argv.slice(2);
@@ -261,6 +315,7 @@ async function main() {
   config.podUID = process.env.POD_UID;
   config.node = process.env.NODE_NAME;
   const check = () => boundedCheck(() => verify(config), 5000);
+  await waitForBlockGrant(config);
   await check(); // No child starts before expected mounts, state and release pass.
   // Suppress unreviewed application logs: upstream output can contain settings
   // or note content. Application-specific sanitized health is a separate gate.

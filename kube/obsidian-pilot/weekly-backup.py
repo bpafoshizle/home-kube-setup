@@ -17,7 +17,8 @@ import uuid
 HERE = Path(__file__).resolve().parent
 GATE = [{"name": "home-kube/manual-owner-release"}]
 ACCESS = "home-kube/access-approved"
-SCOPED = "ghcr.io/vrtmrz/livesync-cli@sha256:cf9c28ca544e5e84e8825185a81032559c5503ad812c6cd66be4a714bca78a4f"
+SCOPED_NFS = "ghcr.io/vrtmrz/livesync-cli@sha256:cf9c28ca544e5e84e8825185a81032559c5503ad812c6cd66be4a714bca78a4f"
+SCOPED_BLOCK = "ghcr.io/vrtmrz/livesync-cli@sha256:485ebd05685a37084059cd4105e074fb5d9391fadc9f41ed99fe12bfb2e993cb"
 NORMAL = ["nosuid", "nodev", "noexec"]
 READ_ONLY = ["ro", "noload", *NORMAL]
 APPS = {"livesync", "cortex"}
@@ -158,20 +159,29 @@ class WeeklyBackup:
     def verify_storage(self):
         self.initial_bindings = self.bindings()
         self.nfs = {}
+        self.block = {}
+        block_roles = ("sync", "cortex") if "iscsi" in self.initial_bindings["sync"][1]["spec"] else ("cortex",)
         for role in ("vault", "sync", "destination"):
+            if role in block_roles:
+                continue
             nfs = self.initial_bindings[role][1]["spec"]["nfs"]
             expected = self.config["storage"][role]["source"]
             demand(expected == nfs["server"] + ":" + nfs["path"] and not nfs.get("readOnly", False))
             self.nfs[role] = expected
-        iscsi = self.initial_bindings["cortex"][1]["spec"]
-        self.iscsi = iscsi["iscsi"]
-        pin = self.config["storage"]["cortex"]
-        demand(pin["serial"] != "9a583351-01a2-45f5-abed-b38a476594dd" and
-               pin["filesystemUUID"] != "256f8624-4e9c-45eb-95de-9103c3c955fe")
-        demand(self.iscsi == self.config["storage"]["cortex"]["iscsi"] and self.iscsi["fsType"] == "ext4" and
-               self.iscsi["chapAuthSession"] is True and self.iscsi["secretRef"]["namespace"] == self.namespace and
-               "obsidian-pilot" not in self.iscsi["iqn"] and not self.iscsi.get("portals") and
-               iscsi["mountOptions"] == NORMAL and not self.iscsi.get("readOnly", False))
+        for role in block_roles:
+            volume = self.initial_bindings[role][1]["spec"]
+            iscsi = volume["iscsi"]
+            pin = self.config["storage"][role]
+            demand(pin["serial"] != "9a583351-01a2-45f5-abed-b38a476594dd" and
+                   pin["filesystemUUID"] != "256f8624-4e9c-45eb-95de-9103c3c955fe")
+            demand(iscsi == pin["iscsi"] and iscsi["fsType"] == "ext4" and
+                   iscsi["chapAuthSession"] is True and iscsi["secretRef"]["namespace"] == self.namespace and
+                   "obsidian-pilot" not in iscsi["iqn"] and not iscsi.get("portals") and
+                   volume["mountOptions"] == NORMAL and not iscsi.get("readOnly", False))
+            self.block[role] = {"iscsi": iscsi, "serial": pin["serial"], "fsUUID": pin["filesystemUUID"]}
+        for field in ("serial", "fsUUID"):
+            demand(len({block[field] for block in self.block.values()}) == len(self.block))
+        demand(len({block["iscsi"]["secretRef"]["name"] for block in self.block.values()}) == len(self.block))
         self.check_aliases()
 
     def check_aliases(self):
@@ -184,10 +194,11 @@ class WeeklyBackup:
                     # Also compare paths regardless of server spelling, since
                     # a NAS DNS alias can designate the same export.
                     demand(not overlap(path, other["path"]))
-        for volume in volumes:
-            other = volume["spec"].get("iscsi")
-            if other and uid(volume) != uid(self.initial_bindings["cortex"][1]):
-                demand(other["iqn"] != self.iscsi["iqn"])
+        for role, block in self.block.items():
+            for volume in volumes:
+                other = volume["spec"].get("iscsi")
+                if other and uid(volume) != uid(self.initial_bindings[role][1]):
+                    demand(other["iqn"] != block["iscsi"]["iqn"])
 
     def deployment(self, replicas):
         obj = self.get("deployment", self.name)
@@ -219,7 +230,6 @@ class WeeklyBackup:
         demand(not selected["metadata"].get("deletionTimestamp") and not selected["spec"].get("unschedulable") and
                selected["metadata"]["labels"]["kubernetes.io/arch"] == "arm64" and conditions["Ready"] == "True" and
                all(conditions[key] == "False" for key in ("DiskPressure", "MemoryPressure", "PIDPressure")))
-        cortex = self.config["storage"]["cortex"]
         code = (HERE / "weekly-worker-probe.py").read_text()
 
         def inspect(item):
@@ -227,14 +237,19 @@ class WeeklyBackup:
             demand(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.@-]*", host))
             expected_owner = owner if name == self.node else None
             plan = {"node": name, "owner": expected_owner, "absentOwner": absent, "readOnly": read_only,
-                    "iscsi": self.iscsi, "serial": cortex["serial"], "fsUUID": cortex["filesystemUUID"],
-                    "nfs": [self.nfs["vault"], self.nfs["sync"]],
+                    "block": {role: {**block, "pv": self.initial_bindings[role][1]["metadata"]["name"]}
+                              for role, block in self.block.items()},
+                    "nfs": [source for role, source in self.nfs.items() if role != "destination"],
                     "sourcePVs": [self.initial_bindings[role][1]["metadata"]["name"] for role in SOURCES]}
             remote = "sudo -n python3 - " + shlex.quote(json.dumps(plan))
             report = json.loads(command(["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
                                          "-o", "ConnectTimeout=8", host, remote], code, 25))
             demand(report["node"] == name and (report.get("owner") == expected_owner and
                    report.get("mountedDeviceVerified") is True if expected_owner else report.get("idle") is True))
+            if expected_owner:
+                devices = report["blockDevices"]
+                demand(devices.keys() == self.block.keys() and len(set(devices.values())) == len(devices) and
+                       all(re.fullmatch(r"\d+:\d+", device) for device in devices.values()))
             return name, report
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(self.workers)) as pool:
@@ -273,17 +288,20 @@ class WeeklyBackup:
         demand(self.guard_snapshot["guard.mjs"].rstrip() == (HERE / "chart/files/guard.mjs").read_text().rstrip())
         self.sync = json.loads(self.guard_snapshot["livesync.json"])
         self.cortex = json.loads(self.guard_snapshot["cortex.json"])
-        demand(self.sync["scopedLiveSync"]["layout"] == "1.0.52" and
+        demand(self.sync["scopedLiveSync"]["layout"] == ("1.0.58" if "sync" in self.block else "1.0.52") and
                self.sync["vault"] == self.cortex["vault"] == self.vault)
         for policy, role in [(self.sync, "sync"), (self.cortex, "cortex")]:
             mounts = {m["path"]: m for m in policy["mounts"]}
             demand(set(mounts) == {"/vault", "/data"} and mounts["/vault"]["source"] == self.nfs["vault"])
-            if role == "sync":
+            if role not in self.block:
                 demand(mounts["/data"]["source"] == self.nfs["sync"])
             else:
                 identity = mounts["/data"]["identity"]
-                demand(identity["lun_uuid"] == self.config["storage"]["cortex"]["serial"] and
-                       identity["filesystem_uuid"] == self.config["storage"]["cortex"]["filesystemUUID"])
+                demand(mounts["/data"]["types"] == ["ext4"] and
+                       identity["lun_uuid"] == self.block[role]["serial"] and
+                       identity["filesystem_uuid"] == self.block[role]["fsUUID"])
+                if "sync" in self.block:
+                    demand(mounts["/data"].get("blockRole") == role and "source" not in mounts["/data"])
 
     def check_app_pod(self, pod):
         expected = self.deployment_spec["template"]["spec"]
@@ -310,7 +328,8 @@ class WeeklyBackup:
                spec["nodeSelector"] == {"kubernetes.io/arch": "arm64", "kubernetes.io/hostname": self.node})
         self.service()
         containers = {c["name"]: c for c in spec["containers"]}
-        demand(set(containers) == APPS and containers["livesync"]["image"] == SCOPED)
+        demand(set(containers) == APPS and containers["livesync"]["image"] ==
+               (SCOPED_BLOCK if "sync" in self.block else SCOPED_NFS))
         auth = {e["name"]: e for e in containers["cortex"]["env"]}
         demand(auth["READONLY_MODE"]["value"] == "true")
         self.auth_secret = auth["MCP_AUTH_TOKEN"]["valueFrom"]["secretKeyRef"]["name"]
@@ -322,6 +341,8 @@ class WeeklyBackup:
                re.fullmatch(r".+@sha256:[a-f0-9]{64}", containers["cortex"]["image"]))
         self.check_guards(spec)
         self.mounts = {v["name"]: v for v in containers["livesync"]["volumeMounts"]}
+        if "sync" in self.block:
+            demand(self.mounts["sync"].get("subPath") == "state")
         self.recovery_configuration = {
             "images": {name: c["image"] for name, c in containers.items()},
             "origin": auth["PUBLIC_URL"]["value"], "cortexReadOnly": True, "ownerNode": self.node,
@@ -338,7 +359,9 @@ class WeeklyBackup:
                {"podUID": uid(pod), "node": self.node, "vault": self.vault} and not owner.get("immutable"))
         self.previous_grant = owner
         self.consumers({uid(pod)})
-        self.worker_check(uid(pod))
+        proof = self.worker_check(uid(pod))[self.node]
+        if "sync" in self.block:
+            demand(grant.get("blockDevices") == proof["blockDevices"])
         return pod
 
     def stop(self, original):
@@ -403,11 +426,14 @@ class WeeklyBackup:
         self.delete(pod)
         wait(lambda: self.get("pod", pod["metadata"]["name"], "--ignore-not-found"), lambda obj: obj is None, 90)
 
-    def set_cortex_options(self, before, after):
-        volume = self.bindings()["cortex"][1]
-        expected = self.initial_bindings["cortex"][1]["spec"]
-        demand(volume["spec"] == {**expected, "mountOptions": before})
-        self.patch("pv", volume, [test("/spec/mountOptions", before), replace("/spec/mountOptions", after)], cluster=True)
+    def set_block_options(self, before, after):
+        bindings = self.bindings()
+        for role in self.block:
+            demand(bindings[role][1]["spec"] == {**self.initial_bindings[role][1]["spec"], "mountOptions": before})
+        for role in self.block:
+            self.read_lease()
+            self.patch("pv", bindings[role][1], [test("/spec/mountOptions", before),
+                                                replace("/spec/mountOptions", after)], cluster=True)
 
     def plan_pod(self, plan, capture):
         name = self.tx + ("-capture" if capture else "-publish")
@@ -429,17 +455,20 @@ class WeeklyBackup:
                 mounts.append(mount)
             volumes += [{"name": "proof", "configMap": {"name": name + "-proof", "optional": True}},
                         {"name": "auth", "secret": {"secretName": self.auth_secret}},
-                        {"name": "chap", "secret": {"secretName": self.iscsi["secretRef"]["name"]}},
                         {"name": "work", "emptyDir": {"medium": "Memory", "sizeLimit": "16Mi"}}]
             mounts += [{"name": part, "mountPath": "/" + part, "readOnly": part != "work"}
-                       for part in ("proof", "auth", "chap", "work")]
+                       for part in ("proof", "auth", "work")]
+            for role, block in self.block.items():
+                part = "chap-" + role
+                volumes.append({"name": part, "secret": {"secretName": block["iscsi"]["secretRef"]["name"]}})
+                mounts.append({"name": part, "mountPath": "/" + part, "readOnly": True})
         spec = {
             "automountServiceAccountToken": False, "restartPolicy": "Never", "activeDeadlineSeconds": 600,
             "nodeSelector": {"kubernetes.io/arch": "arm64", "kubernetes.io/hostname": self.node},
             "securityContext": {"runAsNonRoot": True, "runAsUser": 1000, "runAsGroup": 1000,
                                 "seccompProfile": {"type": "RuntimeDefault"}},
             "volumes": volumes, "containers": [{
-                "name": "capture" if capture else "publish", "image": SCOPED,
+                "name": "capture" if capture else "publish", "image": SCOPED_BLOCK,
                 "command": ["node", "/plan/weekly-capture.mjs", "capture" if capture else "publish"],
                 "env": [{"name": name, "valueFrom": {"fieldRef": {"fieldPath": field}}}
                         for name, field in [("POD_UID", "metadata.uid"), ("NODE_NAME", "spec.nodeName")]],
@@ -471,7 +500,7 @@ class WeeklyBackup:
         bindings = self.bindings()
         for role, (_, pv) in bindings.items():
             expected = self.initial_bindings[role][1]["spec"]
-            if role == "cortex" and phase == "capture":
+            if role in self.block and phase == "capture":
                 expected = {**expected, "mountOptions": READ_ONLY}
             demand(pv["spec"] == expected)
         self.check_aliases()
@@ -552,6 +581,29 @@ class WeeklyBackup:
                    endpoint["conditions"].get("terminating") is not True for endpoint in ready))
         return True
 
+    def attest_resuming_blocks(self, candidate, grant):
+        name = candidate["metadata"]["name"]
+        candidate_uid = uid(candidate)
+
+        def waiting_for_grant(pod):
+            demand(uid(pod) == candidate_uid and not pod["metadata"].get("deletionTimestamp"))
+            demand(pod["spec"].get("nodeName") in (None, self.node))
+            current = statuses(pod)
+            demand(all(status["restartCount"] == 0 and "terminated" not in status["state"] for status in current.values()))
+            return current.keys() == APPS and all("running" in status["state"] for status in current.values())
+
+        wait(lambda: self.get("pod", name), waiting_for_grant, 150)
+        devices = self.worker_check(candidate_uid)[self.node]["blockDevices"]
+        self.read_lease()
+        self.deployment(1)
+        self.consumers({candidate_uid})
+        demand(waiting_for_grant(self.get("pod", name)))
+        current_grant = self.get("configmap", self.owner_cm)
+        expected = json.loads(grant["data"]["release.json"])
+        demand(uid(current_grant) == uid(grant) and current_grant["data"] == grant["data"])
+        self.patch("configmap", current_grant, [replace("/data/release.json", json.dumps({
+            **expected, "blockDevices": devices}))])
+
     def run(self):
         original = self.preflight()
         self.began = now()
@@ -567,13 +619,14 @@ class WeeklyBackup:
         self.consumers(set())
         self.worker_check(absent=uid(original))
         self.read_lease()
-        self.set_cortex_options(NORMAL, READ_ONLY)
+        self.set_block_options(NORMAL, READ_ONLY)
 
         self.stage = "capture"
         plan = {"transactionID": self.tx, "node": self.node, "vault": self.vault,
                 "keep": self.config.get("keep", 2), "destinationSource": self.nfs["destination"],
                 "destinationPVUID": uid(self.initial_bindings["destination"][1])}
         capture_plan = {**plan, "livesync": self.sync, "cortex": self.cortex, "stopProof": stop,
+                        "blockRoles": list(self.block),
                         "configuration": self.recovery_configuration, "bindings": {
                             role: {"claimUID": uid(c), "pvUID": uid(v), "claim": c["spec"], "volume": v["spec"]}
                             for role, (c, v) in self.initial_bindings.items()}}
@@ -602,7 +655,7 @@ class WeeklyBackup:
         self.consumers(set())
         self.worker_check(absent=uid(capture))
         self.read_lease()
-        self.set_cortex_options(READ_ONLY, NORMAL)
+        self.set_block_options(READ_ONLY, NORMAL)
 
         self.stage = "resume"
         self.patch("deployment", self.deployment(0), [test("/spec/replicas", 0), replace("/spec/replicas", 1)])
@@ -613,9 +666,11 @@ class WeeklyBackup:
         old = self.get("configmap", self.owner_cm)
         demand(uid(old) == uid(self.previous_grant) and old["data"] == self.previous_grant["data"])
         self.read_lease()
-        self.patch("configmap", old, [replace("/data/release.json", json.dumps({
+        grant = self.patch("configmap", old, [replace("/data/release.json", json.dumps({
             "vault": self.vault, "node": self.node, "podUID": uid(candidate), "maintenanceTransaction": self.tx}))])
         self.release("restart", candidate, capture_stop, backup)
+        if "sync" in self.block:
+            self.attest_resuming_blocks(candidate, grant)
         resumed = wait(lambda: self.get("pod", candidate["metadata"]["name"]), healthy_apps, 300)
         demand(uid(resumed) == uid(candidate) and resumed["spec"]["nodeName"] == self.node)
         resumed_evidence = self.validate_resumed(resumed)

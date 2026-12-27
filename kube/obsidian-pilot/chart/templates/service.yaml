@@ -18,13 +18,15 @@
 {{- end }}
 {{- end }}
 {{- $scopedImage := "ghcr.io/vrtmrz/livesync-cli@sha256:cf9c28ca544e5e84e8825185a81032559c5503ad812c6cd66be4a714bca78a4f" }}
+{{- $sqliteImage := "ghcr.io/vrtmrz/livesync-cli@sha256:485ebd05685a37084059cd4105e074fb5d9391fadc9f41ed99fe12bfb2e993cb" }}
 {{- $legacyImage := "ghcr.io/vrtmrz/livesync-cli@sha256:18bd63c1f7fe7a84121166a4c6f173871f8266b3bcec4bf5a2e4ada64f4b6de5" }}
-{{- $scoped := eq .Values.livesync.image $scopedImage }}
+{{- $sqlite := eq .Values.livesync.image $sqliteImage }}
+{{- $scoped := or $sqlite (eq .Values.livesync.image $scopedImage) }}
 {{- if not (or $scoped (eq .Values.livesync.image $legacyImage)) }}
 {{- fail "LiveSync image has no reviewed runtime state layout" }}
 {{- end }}
 {{- if and $scoped (or .Values.recoveryProofConfigMap .Values.livesync.requiredState) }}
-{{- fail "LiveSync 1.0.52 cannot use historical recovery proof or requiredState paths" }}
+{{- fail "scoped LiveSync cannot use historical recovery proof or requiredState paths" }}
 {{- end }}
 {{- if and .Values.weeklyBackupOptIn (not (and $scoped .Values.accessHold .Values.cortex.readOnly (eq .Release.Namespace $vault) (eq .Release.Name $vault) (regexMatch "^obsidian-weekly-[a-z0-9-]+$" $vault))) }}
 {{- fail "weekly backup opt-in requires a separate obsidian-weekly-* namespace/release/vault with scoped LiveSync, read-only Cortex and access hold" }}
@@ -33,15 +35,38 @@
 {{- fail "livesync.requiredState must contain the actual bootstrapped durable state paths" }}
 {{- end }}
 {{- $vaultMount := dict "path" "/vault" "types" (list "nfs" "nfs4") "source" (required "vault source required" .Values.mountSources.vault) "marker" ".pilot-vault.json" "identity" (dict "vault" $vault "purpose" "working-vault") }}
-{{- $syncMount := dict "path" "/data" "types" (list "nfs" "nfs4") "source" (required "livesync source required" .Values.mountSources.livesync) "marker" ".pilot-sync-state.json" "identity" (dict "vault" $vault "purpose" "livesync-state") }}
+{{- $syncMount := dict "path" "/data" "types" (list "nfs" "nfs4") "marker" ".pilot-sync-state.json" "identity" (dict "vault" $vault "purpose" "livesync-state") }}
 {{- $syncGuard := dict "vault" $vault "releaseFile" "/owner/release.json" "mounts" (list $vaultMount $syncMount) }}
+{{- if $sqlite }}
+{{- if not .Values.weeklyBackupOptIn }}
+{{- fail "LiveSync 1.0.58 requires the weekly dual-block ownership workflow" }}
+{{- end }}
+{{- $lun := required "LiveSync 1.0.58 requires a separate block LUN UUID" .Values.livesync.lunUUID }}
+{{- $filesystem := required "LiveSync 1.0.58 requires a separate ext4 filesystem UUID" .Values.livesync.filesystemUUID }}
+{{- if or (eq .Values.claims.livesync .Values.claims.vault) (eq .Values.claims.livesync .Values.claims.cortex) (eq $lun .Values.cortex.lunUUID) (eq $filesystem .Values.cortex.filesystemUUID) }}
+{{- fail "LiveSync SQLite and Cortex require distinct block state" }}
+{{- end }}
+{{- if ne .Values.subPaths.livesync "state" }}
+{{- fail "LiveSync block state requires the initialized state subPath" }}
+{{- end }}
+{{- $_ := set $syncMount "types" (list "ext4") }}
+{{- $_ := set $syncMount "blockRole" "sync" }}
+{{- $_ := set $syncMount "identity" (dict "vault" $vault "purpose" "livesync-state" "lun_uuid" $lun "filesystem_uuid" $filesystem) }}
+{{- else }}
+{{- $_ := set $syncMount "source" (required "livesync source required" .Values.mountSources.livesync) }}
+{{- end }}
 {{- if $scoped }}
-{{- $_ := set $syncGuard "scopedLiveSync" (dict "layout" "1.0.52" "database" (required "livesync.database required" .Values.livesync.database) "uri" (required "livesync.uri required" .Values.livesync.uri) "user" (required "livesync.user required" .Values.livesync.user)) }}
+{{- $_ := set $syncGuard "scopedLiveSync" (dict "layout" (ternary "1.0.58" "1.0.52" $sqlite) "database" (required "livesync.database required" .Values.livesync.database) "uri" (required "livesync.uri required" .Values.livesync.uri) "user" (required "livesync.user required" .Values.livesync.user)) }}
 {{- else }}
 {{- $_ := set $syncMount "required" .Values.livesync.requiredState }}
 {{- $_ := set $syncGuard "observedFiles" (dict "stateFile" "/data/.guard-observed-files.json" "paths" (list "/vault/.livesync-snapshot.json")) }}
 {{- end }}
-{{- $cortexMount := dict "path" "/data" "types" (list "ext4") "source" (required "observed Cortex source required" .Values.mountSources.cortex) "marker" ".pilot-storage.json" "identity" (dict "vault" $vault "lun_uuid" (required "LUN UUID required" .Values.cortex.lunUUID) "filesystem_uuid" (required "filesystem UUID required" .Values.cortex.filesystemUUID)) "required" .Values.cortex.requiredState }}
+{{- $cortexMount := dict "path" "/data" "types" (list "ext4") "marker" ".pilot-storage.json" "identity" (dict "vault" $vault "lun_uuid" (required "LUN UUID required" .Values.cortex.lunUUID) "filesystem_uuid" (required "filesystem UUID required" .Values.cortex.filesystemUUID)) "required" .Values.cortex.requiredState }}
+{{- if $sqlite }}
+{{- $_ := set $cortexMount "blockRole" "cortex" }}
+{{- else }}
+{{- $_ := set $cortexMount "source" (required "observed Cortex source required" .Values.mountSources.cortex) }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:

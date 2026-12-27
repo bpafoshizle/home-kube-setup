@@ -129,6 +129,27 @@ class ScopedLiveSyncChartTests(unittest.TestCase):
         self.assertEqual(deployment["template"]["spec"]["schedulingGates"], [{"name": "home-kube/manual-owner-release"}])
         self.assertEqual(resources["Service"]["spec"]["selector"]["home-kube/access-approved"], "true")
 
+    def test_latest_live_sync_renders_with_separate_ext4_identity_only(self):
+        image = ("ghcr.io/vrtmrz/livesync-cli@sha256:"
+                 "485ebd05685a37084059cd4105e074fb5d9391fadc9f41ed99fe12bfb2e993cb")
+        target = "obsidian-weekly-fixture"
+        options = ["--set", "weeklyBackupOptIn=true,accessHold=true,vaultId=" + target, "-n", target]
+        self.assertNotEqual(self.render(*options, release=target, image=image).returncode, 0)
+        values = {"image": image, "lunUUID": "sync-lun", "filesystemUUID": "sync-fs"}
+        self.assertNotEqual(self.render(**values).returncode, 0)
+        for invalid in ("claims.livesync=synthetic-cortex", "cortex.filesystemUUID=sync-fs", "subPaths.livesync=other"):
+            self.assertNotEqual(self.render(*options, "--set", invalid, release=target, **values).returncode, 0)
+        result = self.render(*options, release=target, **values)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = next(r for r in yaml.safe_load_all(result.stdout) if r["kind"] == "ConfigMap")
+        policy = json.loads(config["data"]["livesync.json"])
+        self.assertEqual(policy["scopedLiveSync"]["layout"], "1.0.58")
+        self.assertEqual(policy["mounts"][1]["types"], ["ext4"])
+        self.assertEqual(policy["mounts"][1]["identity"]["filesystem_uuid"], "sync-fs")
+        self.assertEqual(policy["mounts"][1]["blockRole"], "sync")
+        self.assertEqual(json.loads(config["data"]["cortex.json"])["mounts"][1]["blockRole"], "cortex")
+        self.assertNotIn("source", policy["mounts"][1])
+
 
 if __name__ == "__main__":
     unittest.main()

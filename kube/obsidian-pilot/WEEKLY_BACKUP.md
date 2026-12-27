@@ -1,6 +1,6 @@
 # Coordinated weekly clean backups
 
-The workflow is implemented for an **opt-in, separate synthetic LiveSync 1.0.52
+The workflow is implemented for an **opt-in, separate synthetic scoped LiveSync
 and read-only Cortex pilot**. It has not run against Kubernetes or Synology.
 The original `obsidian-pilot` at 0/0 is ineligible. The old exit-1 stops, proof,
 grant, crash capture and its key are outside this workflow.
@@ -17,13 +17,14 @@ grant, crash capture and its key are outside this workflow.
    conservatively from before the scale request. `lastState`, a missing Pod,
    elapsed grace and vanishing sessions are insufficient. Wait for the Pod to
    disappear and inspect every worker for source mounts and target sessions.
-3. With the Deployment at zero, install transaction-only `ro,noload` Cortex PV
-   mount options and release one gated capture Pod on the same worker. The worker
-   must attest the actual serial and ext4 UUID, read-only device mount and
-   empty `lost+found` if present. The Pod checks read-only source mounts, identity
+3. With the Deployment at zero, install transaction-only `ro,noload` mount
+   options for each application block PV and release one gated capture Pod on
+   the same worker. The worker must attest the actual serial and ext4 UUID and
+   read-only device mounts, including an empty Cortex `lost+found` if present.
+   The Pod checks read-only source mounts, identity
    markers, capacity and scoped JSON/state via the production guard; it opens
    neither database. It captures complete vault, LiveSync and Cortex roots
-   plus the deployment/storage configuration, pilot Cortex bearer and CHAP
+   plus the deployment/storage configuration, pilot Cortex bearer and per-LUN CHAP
    credentials. Pilot CouchDB credentials and E2EE material are in scoped
    LiveSync settings; no shared CouchDB administrator material is fetched.
 4. The capture Pod authenticates and verifies the complete inventory before
@@ -35,9 +36,12 @@ grant, crash capture and its key are outside this workflow.
 5. The runner writes a **fresh, exact-UID** grant for one gated replacement.
    The release policy requires the capture Pod's positive exit and verified
    staged receipt. After guards start both children, the runner verifies the
-   same worker and actual block device, zero restarts, Cortex readiness and
+   same worker and actual block devices, zero restarts, Cortex readiness and
    authenticated read-only MCP on localhost. It labels only the checked Pod
-   for access and verifies its exact ready Service endpoint.
+   for access and verifies its exact ready Service endpoint. With two block
+   claims, both guards wait for the runner to attest the actual device numbers
+   from the expected serials and filesystems after mounting. Linux `/dev/sd*`
+   names may change between owners.
 6. A destination-only Pod independently authenticates the pending ciphertext
    against the captured inventory and authenticates all prior generations
    before final publication. It fsyncs the renamed generation, verifies its
@@ -57,14 +61,35 @@ two separate transactions. A third successful run demonstrates pruning.
 ## Configure a separate qualification target
 
 Use a reviewed, freshly provisioned `obsidian-weekly-*` namespace with the same
-namespace, Helm release and vault identifier. Enable `weeklyBackupOptIn: true`
-only with the 1.0.52 image, `accessHold: true`, read-only Cortex and no historical
-proof projection. This chart flag only marks the Deployment as eligible; it
-does not install a scheduler, bootstrap state, grant access or start maintenance.
-Initial app readiness and its first exact-UID grant are separate prerequisites.
+namespace, Helm release and vault identifier. Start from [the weekly values
+overlay](weekly-values.yaml), then add the exact identities for the new target.
+It opts in but renders at zero replicas, with `accessHold: true` and read-only
+Cortex, and cannot use a historical proof projection. It does not install a
+scheduler, bootstrap state or grant access. Initial app readiness and its first
+exact-UID grant are separate prerequisites.
+
+The overlay pins LiveSync CLI **1.0.58** and Cortex **1.10.1**, the current
+releases reviewed on December 27. Use CouchDB **3.5.4** for the separate
+disposable instance (`couchdb@sha256:5f8a06dd9abc87a90bebd86aee882d402314d68ebc3149b916f82677d63ade8e`).
+The older 1.0.52/NFS layout remains supported. An existing synthetic owner must
+already run the guard version in this checkout; a different guard requires a
+separately controlled chart and owner transition before using this runner.
+[LiveSync 1.0.58](https://github.com/vrtmrz/obsidian-livesync/releases/tag/1.0.58)
+moves active key/value and replication queue state to SQLite; the exact ARM64
+artifact requires WAL. It must use a dedicated iSCSI/ext4 LiveSync state claim
+and its initialized `state` subPath, separate from the Cortex LUN. The vault
+still uses NFS. No migration of old NFS state is implied. The guard inspects
+the active SQLite header without opening a database or importing old state.
+
+Isolated local ARM64 checks used the pinned images: CouchDB 3.5.4 served an
+exact synthetic fetch for LiveSync 1.0.58; its daemon exited 0 and the scoped
+SQLite database reported `wal` and `integrity_check=ok` after the stop.
+Cortex 1.10.1 passed bearer checks, an exact read, FTS, read-only tool checks,
+exit 0 and post-stop integrity on SQLite 3.54.1. These are compatibility
+checks, not NAS, backup or restore acceptance.
 
 The target needs new synthetic roots, its own CouchDB account/database, its own
-static Synology CHAP LUN and credentials, and a separate Retain NFS backup
+static Synology CHAP LUNs and credentials, and a separate Retain NFS backup
 destination. The backup root needs a `.weekly-backup-destination.json` file with
 `{"vault":"<vault>","purpose":"weekly-clean-backup","pvUID":"<backup-pv-uid>"}` and a
 real `weekly/` directory owned by UID 1000, mode 0700. Provide a separate
@@ -79,7 +104,7 @@ List **all Kubernetes nodes**, with addresses/SSH aliases providing the
 reviewed read-only host checks (`sudo -n python3 -`, a root-equivalent SSH
 principal). This runner is a trusted maintenance principal: its Kubernetes permissions include namespaced Lease,
 Pod, Deployment, ConfigMap and read/exec/log access, and cluster Node/PV
-inventory plus updating only the designated Cortex PV. Secret projection is
+inventory plus updating only the designated application block PVs. Secret projection is
 through the capture and publisher Pods; the runner does not fetch Secret data.
 The Lease coordinates cooperating maintenance tools; it does not fence a
 failed worker or protect against out-of-band changes by other administrators.
@@ -96,8 +121,8 @@ Private runner JSON fields:
 | `workers` | Object mapping each Node name to a pinned SSH host or `user@host` |
 | `keySecret` | Dedicated weekly key Secret name in the synthetic namespace |
 | `keep` | Optional integer 2–100 (default 2) |
-| `storage.vault`, `storage.sync`, `storage.destination` | Each contains `claim`, `claimUID`, `pvUID`, `source` (`server:/export`, from the bound PV, without a subPath) |
-| `storage.cortex` | `claim`, `claimUID`, `pvUID`, exact PV `iscsi` spec object, `serial`, `filesystemUUID` |
+| `storage.vault`, `storage.destination` (`storage.sync` for 1.0.52) | Each contains `claim`, `claimUID`, `pvUID`, `source` (`server:/export`, from the bound PV, without a subPath) |
+| `storage.cortex` (`storage.sync` for 1.0.58) | `claim`, `claimUID`, `pvUID`, exact PV `iscsi` spec object, `serial`, `filesystemUUID` |
 
 Use the same entry point for a manual qualification run and the approved
 schedule. A weekly cron example (Sunday 03:00 in the runner's time zone; adjust

@@ -102,5 +102,28 @@ class StopEvidenceTests(unittest.TestCase):
                                          {"livesync": 0, "cortex": 0})
 
 
+class BlockMaintenanceTests(unittest.TestCase):
+    def test_both_block_bindings_are_checked_before_changing_either_mount_policy(self):
+        backup = weekly.WeeklyBackup({
+            "namespace": "obsidian-weekly-fixture", "deployment": "obsidian-weekly-fixture",
+            "vault": "obsidian-weekly-fixture", "context": "fixture", "keySecret": "weekly-key",
+            "node": "worker", "workers": {"worker": "fixture"},
+        })
+        backup.block = {"sync": {}, "cortex": {}}
+        backup.initial_bindings = {
+            role: ({}, {"metadata": {"name": role}, "spec": {"mountOptions": weekly.NORMAL}})
+            for role in backup.block
+        }
+        changed = copy.deepcopy(backup.initial_bindings)
+        changed["cortex"][1]["spec"]["mountOptions"] = ["unexpected"]
+        with patch.object(backup, "bindings", side_effect=[changed, backup.initial_bindings]), \
+             patch.object(backup, "read_lease"), patch.object(backup, "patch") as apply:
+            with self.assertRaises(RuntimeError):
+                backup.set_block_options(weekly.NORMAL, weekly.READ_ONLY)
+            apply.assert_not_called()
+            backup.set_block_options(weekly.NORMAL, weekly.READ_ONLY)
+        self.assertEqual([call.args[1]["metadata"]["name"] for call in apply.call_args_list], ["sync", "cortex"])
+
+
 if __name__ == "__main__":
     unittest.main()

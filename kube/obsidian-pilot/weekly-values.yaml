@@ -1,0 +1,13 @@
+# Fresh synthetic qualification only. Add separate claims, mount identities
+# and disposable CouchDB settings; never layer over historical pilot-values.
+enabled: true
+maintenanceHold: true
+accessHold: true
+weeklyBackupOptIn: true
+livesync:
+  # 1.0.58 requires its own Synology iSCSI/ext4 PV, never NFS.
+  image: ghcr.io/vrtmrz/livesync-cli@sha256:485ebd05685a37084059cd4105e074fb5d9391fadc9f41ed99fe12bfb2e993cb
+cortex:
+  # v1.10.1 uses a separate Synology iSCSI/ext4 PV.
+  image: ghcr.io/aliasunder/vault-cortex@sha256:34fe02ddaead208ea276ebace53b10d47d9d493f717272f73845e42a30c3012b
+  readOnly: true

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { boundedCheck, checkCapacity, diagnosticCode, parseMounts, verify } from './chart/files/guard.mjs';
 
 const healthy = { blocks: 1000n, bavail: 500n, bsize: 1048576n, files: 1000n, ffree: 500n };
@@ -60,6 +61,25 @@ test('plain directory or wrong filesystem never falls back', async () => {
 test('wrong storage source refuses even with a valid copied marker', async () => {
   const { config, dependencies } = fixture({ '/proc/self/mountinfo': '12 1 8:0 / /data rw - ext4 /dev/sdb rw\n' });
   await assert.rejects(verify(config, dependencies), /EXPECTED_MOUNT_ABSENT/);
+});
+test('dual block grant uses the attested device number for this owner, regardless of disk name', async () => {
+  const release = {vault: 'pilot', node: 'worker', podUID: 'pod-one'};
+  async function check(disk, device, grant, error) {
+    const {config, dependencies} = fixture({
+      '/proc/self/mountinfo': `12 1 ${device} / /data rw - ext4 ${disk} rw\n`,
+      '/release/release.json': JSON.stringify(grant),
+      '/data/.pilot-storage.json': '{"vault":"pilot","lun_uuid":"expected-lun","filesystem_uuid":"expected-fs"}',
+    });
+    delete config.mounts[0].source;
+    config.mounts[0].blockRole = 'cortex';
+    config.mounts[0].identity.filesystem_uuid = 'expected-fs';
+    if (error) await assert.rejects(verify(config, dependencies), error);
+    else await verify(config, dependencies);
+  }
+  await check('/dev/sda', '8:0', {...release, blockDevices: {cortex: '8:0', sync: '8:16'}});
+  await check('/dev/sdb', '8:16', {...release, blockDevices: {cortex: '8:16', sync: '8:0'}});
+  await check('/dev/sda', '8:0', {...release, blockDevices: {cortex: '8:16', sync: '8:0'}}, /EXPECTED_MOUNT_ABSENT/);
+  await check('/dev/sdb', '8:16', release, /OWNER_NOT_RELEASED/);
 });
 test('NFS subPath identity requires its observed full source, not the PVC root', async () => {
   const {config, dependencies} = fixture({'/proc/self/mountinfo':
@@ -226,6 +246,51 @@ test('1.0.52 validates the exact active files without reading retained legacy ar
   assert.ok(legacy.every(path => !reads.includes(path)));
   files.set(queue, '[{"type":"CHANGED","args":{"file":{"path":"synthetic.md"}}},{"type":"SENTINEL_FLUSH"}]');
   assert.deepEqual(await verify(config, dependencies), {warning: false});
+});
+
+test('1.0.58 requires ext4 and structurally valid scoped SQLite WAL state', async t => {
+  const {config, dependencies, files, initialized} = scopedFixture();
+  const sqlite = `${scope}/keyvalue-db.sqlite`;
+  const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'pilot-wal-'));
+  t.after(() => fs.rm(scratch, {recursive: true, force: true}));
+  const dbPath = path.join(scratch, 'db.sqlite');
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec('PRAGMA journal_mode=WAL; CREATE TABLE fixture (value TEXT);');
+  } finally {
+    db.close();
+  }
+  const contents = await fs.readFile(dbPath);
+  files.delete(kv);
+  files.set(sqlite, contents);
+  config.scopedLiveSync.layout = '1.0.58';
+  files.set(initializedPath, JSON.stringify({...initialized, layout: '1.0.58'}));
+  config.mounts[0].identity.filesystem_uuid = 'expected-fs';
+  files.set('/data/.pilot-storage.json', '{"vault":"pilot","lun_uuid":"expected-lun","filesystem_uuid":"expected-fs"}');
+  dependencies.open = async file => {
+    assert.equal(file, sqlite);
+    return {
+      async read(buffer) { return {bytesRead: files.get(sqlite).copy(buffer)}; },
+      async close() {},
+    };
+  };
+  assert.deepEqual(await verify(config, dependencies), {warning: false});
+  files.set(sqlite, contents.subarray(0, 100));
+  await assert.rejects(verify(config, dependencies), /REQUIRED_STATE_SHAPE_INVALID/);
+  files.set(sqlite, contents.subarray(0, contents.length - 1));
+  await assert.rejects(verify(config, dependencies), /REQUIRED_STATE_SHAPE_INVALID/);
+  files.set(sqlite, contents);
+  contents[18] = 1;
+  await assert.rejects(verify(config, dependencies), /REQUIRED_STATE_SHAPE_INVALID/);
+  contents[18] = 2;
+  files.set(kv, '{}');
+  await assert.rejects(verify(config, dependencies), /LIVESYNC_RECONSTRUCTION_PRESENT/);
+  files.delete(kv);
+  config.mounts[0].types.push('nfs4');
+  await assert.rejects(verify(config, dependencies), /STATE_CONFIG_INVALID/);
+  config.mounts[0].types = ['ext4'];
+  files.delete(sqlite);
+  await assert.rejects(verify(config, dependencies), {code: 'ENOENT'});
 });
 
 test('missing active state fails even with legacy, wrong-vault and wrong-database copies', async () => {
