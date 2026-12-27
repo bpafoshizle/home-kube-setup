@@ -20,11 +20,19 @@ Replaces the retired `ingress-nginx` controller (migrated 2026-12-26, `#92`). Ro
 kubectl apply -f kube/media/media-ingress.yaml
 ```
 
-**Endpoints**:
+**Endpoints (Tailnet HTTPS)**:
 - `https://homelab-media.tail55ae3f.ts.net/transmission`
 - `https://homelab-media.tail55ae3f.ts.net/sonarr`
 - `https://homelab-media.tail55ae3f.ts.net/radarr`
 - `https://homelab-media.tail55ae3f.ts.net/prowlarr`
+
+### In-Cluster App-to-App URLs (Important)
+App-to-app links (Prowlarr ↔ Radarr/Sonarr and Radarr/Sonarr → Transmission) are stored inside each app's persistent SQLite DB on the NAS (`configs/{prowlarr,radarr,sonarr}/`). Always configure them with **in-cluster Kubernetes Service DNS** rather than external Ingress hostnames so internal communication never breaks if Ingress changes:
+
+- **Prowlarr (`prowlarrUrl`)**: `http://prowlarr/prowlarr`
+- **Radarr (`baseUrl`)**: `http://radarr/radarr`
+- **Sonarr (`baseUrl`)**: `http://sonarr/sonarr`
+- **Transmission (Download Client)**: host `transmission-transmission-openvpn`, port `80`, URL base `/transmission/`, SSL off
 
 ---
 
