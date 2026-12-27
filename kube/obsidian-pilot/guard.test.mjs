@@ -159,3 +159,126 @@ test('well-formed settings for the wrong database are refused', async () => {
   dependencies.readFile = async path => path === '/data/settings.json' ? '{"database":"other"}' : read(path);
   await assert.rejects(verify(config, dependencies), /REQUIRED_STATE_IDENTITY_MISMATCH/);
 });
+
+// Paths independently observed from the pinned ARM64 image after fresh rebuild,
+// watched edit and clean stop with state at /data and the vault at /vault.
+const runtime = '/data/.livesync/runtime';
+const scope = `${runtime}/scopes/ab00a299274e386d34486c306a4f855a0bdc607d5c4eb256ded45f6fe596779b` +
+  '/27d33c883a0ee639bfd4331c771837a43407083ac5172d8aeefd14a0a48a9ca5';
+const kv = `${scope}/keyvalue-db.json`;
+const queue = `${scope}/storage-events.json`;
+const device = `${runtime}/local-storage.json`;
+const level = '/data/headless-vault-headless-app-livesync-v2';
+const settingsPath = '/data/.livesync/settings.json';
+const initializedPath = '/data/.pilot-sync-initialized.json';
+
+function scopedFixture() {
+  const {config, dependencies} = fixture();
+  config.mounts[0].required = [];
+  config.mounts.push({path: '/vault', types: ['nfs4'], source: 'nas:/synthetic/vault',
+    marker: '.pilot-vault.json', identity: {vault: 'pilot'}});
+  config.scopedLiveSync = {layout: '1.0.52', database: 'synthetic-db',
+    uri: 'http://synthetic-db:5984', user: 'synthetic-user'};
+  const settings = {couchDB_URI: 'http://synthetic-db:5984', couchDB_USER: 'synthetic-user',
+    couchDB_DBNAME: 'synthetic-db', additionalSuffixOfDatabaseName: 'headless-app',
+    isConfigured: true, encrypt: true, liveSync: true, resolveConflictsByNewerFile: false,
+    useIndexedDBAdapter: false};
+  const initialized = {vault: 'pilot', initialized: true, layout: '1.0.52',
+    vaultPath: '/vault', database: 'synthetic-db', databaseName: 'headless-vault-headless-app'};
+  const files = new Map(Object.entries({
+    '/proc/self/mountinfo': '12 1 8:0 / /data rw - ext4 /dev/sda rw\n' +
+      '13 1 0:9 / /vault rw - nfs4 nas:/synthetic/vault rw\n',
+    '/vault/.pilot-vault.json': '{"vault":"pilot"}',
+    '/data/.pilot-storage.json': '{"vault":"pilot","lun_uuid":"expected-lun"}',
+    '/release/release.json': '{"vault":"pilot","node":"worker","podUID":"pod-one"}',
+    [settingsPath]: JSON.stringify(settings),
+    [initializedPath]: JSON.stringify(initialized),
+    [kv]: '{"cli-legacy-state-reviewed":true}',
+    [queue]: '[]',
+    [device]: '{"name":"synthetic"}',
+    [`${level}/CURRENT`]: 'MANIFEST-000001\n',
+    [`${level}/MANIFEST-000001`]: 'nonempty',
+  }));
+  const reads = [];
+  const links = new Set();
+  const missing = () => Object.assign(new Error('private test path absent'), {code: 'ENOENT'});
+  dependencies.readFile = async path => {
+    reads.push(path);
+    if (!files.has(path)) throw missing();
+    return files.get(path);
+  };
+  dependencies.lstat = async path => {
+    const exists = files.has(path);
+    const directory = !exists && [...files.keys()].some(value => value.startsWith(path + '/'));
+    if (!exists && !directory && !links.has(path)) throw missing();
+    return {isFile: () => exists, isDirectory: () => directory,
+      isSymbolicLink: () => links.has(path), size: files.get(path)?.length, mode: 0o600};
+  };
+  return {config, dependencies, files, reads, links, settings, initialized};
+}
+
+test('1.0.52 validates the exact active files without reading retained legacy artifacts', async () => {
+  const {config, dependencies, files, reads} = scopedFixture();
+  const legacy = [`${runtime}/keyvalue-db.json`, '/vault/.livesync-snapshot.json'];
+  for (const path of legacy) files.set(path, '');
+  assert.deepEqual(await verify(config, dependencies), {warning: false});
+  assert.ok([kv, queue, device].every(path => reads.includes(path)));
+  assert.ok(legacy.every(path => !reads.includes(path)));
+  files.set(queue, '[{"type":"CHANGED","args":{"file":{"path":"synthetic.md"}}},{"type":"SENTINEL_FLUSH"}]');
+  assert.deepEqual(await verify(config, dependencies), {warning: false});
+});
+
+test('missing active state fails even with legacy, wrong-vault and wrong-database copies', async () => {
+  for (const missing of [settingsPath, initializedPath, kv, queue, device, `${level}/CURRENT`,
+    `${level}/MANIFEST-000001`]) {
+    const {config, dependencies, files} = scopedFixture();
+    files.set(`${runtime}/keyvalue-db.json`, '{}');
+    files.set('/vault/.livesync-snapshot.json', '[]');
+    files.set(`${path.dirname(scope)}/other-vault/${path.basename(missing)}`, '{}');
+    files.set(`${runtime}/scopes/other-database/${path.basename(scope)}/${path.basename(missing)}`, '{}');
+    files.set('/data/headless-vault-livesync-v2/CURRENT', 'MANIFEST-000001\n');
+    files.set('/data/headless-vault-livesync-v2/MANIFEST-000001', 'nonempty');
+    files.delete(missing);
+    await assert.rejects(verify(config, dependencies), {code: 'ENOENT'});
+  }
+});
+
+test('malformed active JSON and wrong JSON types fail closed', async () => {
+  for (const [path, contents, reason] of [
+    [kv, '', 'STATE_JSON_INVALID'], [queue, '{', 'STATE_JSON_INVALID'],
+    [device, '{', 'STATE_JSON_INVALID'], [kv, 'null', 'REQUIRED_STATE_SHAPE_INVALID'],
+    [kv, '[]', 'REQUIRED_STATE_SHAPE_INVALID'], [queue, '{}', 'REQUIRED_STATE_SHAPE_INVALID'],
+    [queue, '[null]', 'REQUIRED_STATE_SHAPE_INVALID'], [queue, '[{"type":"CHANGED"}]', 'REQUIRED_STATE_SHAPE_INVALID'],
+    [device, '{"key":42}', 'REQUIRED_STATE_SHAPE_INVALID'],
+    [`${level}/CURRENT`, '../outside\n', 'REQUIRED_STATE_SHAPE_INVALID'],
+  ]) {
+    const {config, dependencies, files} = scopedFixture();
+    files.set(path, contents);
+    await assert.rejects(verify(config, dependencies), error => diagnosticCode(error) === reason);
+  }
+});
+
+test('wrong remote settings, database selection or bootstrap identity are refused', async () => {
+  for (const overrides of [{couchDB_DBNAME: 'other'}, {couchDB_URI: 'http://other:5984'},
+    {couchDB_USER: 'other'}, {additionalSuffixOfDatabaseName: 'other'}]) {
+    const {config, dependencies, files, settings} = scopedFixture();
+    files.set(settingsPath, JSON.stringify({...settings, ...overrides}));
+    await assert.rejects(verify(config, dependencies), /REQUIRED_STATE_IDENTITY_MISMATCH/);
+  }
+  for (const marker of [{vault: 'pilot', initialized: true}, {vaultPath: '/another/vault'}]) {
+    const {config, dependencies, files, initialized} = scopedFixture();
+    files.set(initializedPath, JSON.stringify(marker.initialized ? marker : {...initialized, ...marker}));
+    await assert.rejects(verify(config, dependencies), /REQUIRED_STATE_IDENTITY_MISMATCH/);
+  }
+});
+
+test('symlinked active files or directories and unfinished reconstruction are never followed', async () => {
+  for (const link of [kv, scope, `${runtime}/scopes`, '/data/.livesync', level]) {
+    const {config, dependencies, links} = scopedFixture();
+    links.add(link);
+    await assert.rejects(verify(config, dependencies), /REQUIRED_STATE_ABSENT/);
+  }
+  const {config, dependencies, links} = scopedFixture();
+  links.add('/data/.livesync/reconstruction.json');
+  await assert.rejects(verify(config, dependencies), /LIVESYNC_RECONSTRUCTION_PRESENT/);
+});

@@ -1,5 +1,23 @@
 # Disposable pilot — session handoff (2026-11-08)
 
+## Superseding handoff — 2026-12-01
+
+The [execution map](https://github.com/bpafoshizle/home-kube-setup/issues/67)
+and [December 1 evidence](https://github.com/bpafoshizle/home-kube-setup/issues/72#issuecomment-7329517296)
+supersede all runtime status below and in the published draft PR. The pilot was
+scaled to **0/0 at runtime only**; do not apply the historical Helm values.
+Both actual container exits were **1**, so there is no clean-stop proof. Retain
+the source trees, encrypted capture/key and exact-UID proof/grant unchanged; do
+not replay the proof for any other owner.
+
+The Cortex read-only window spanned 24 hours with no matching kernel errors and
+verified cleanup, but the final sample count was lost. Fresh isolated ARM64
+LiveSync 1.0.52 passed exact fetches, a watched edit, clean stops and restart with
+valid scoped JSON. Neither is Kubernetes/NAS durability evidence. See the
+[local guard and synthetic retest proposal](LIVESYNC_SCOPED_STATE.md). Do not
+repair, restore, restart or release the held pilot, enable writes, rotate
+credentials, or connect the real vault without separate approval.
+
 ## Superseding continuation — 2026-11-14
 
 Read [fresh safety/publication review](CONTINUATION_REVIEW_2026-11-14.md) first.

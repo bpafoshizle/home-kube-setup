@@ -1,5 +1,13 @@
 # Backup/recovery implementation boundary
 
+**2026-12-01:** The [latest handoff](HANDOFF.md#superseding-handoff--2026-12-01)
+supersedes the historical runtime status below. The pilot is held at zero by a
+runtime scale-down, not a Helm change; both exits were 1. Do not turn the existing
+capture or exact-UID proof into clean weekly backup or restart authority. The
+[1.0.52 caller audit](LIVESYNC_SCOPED_STATE.md#caller-audit) documents what a
+future coordinated backup/recovery caller must validate; no recovery tool was
+repurposed and the archive format did not change.
+
 Implementation in progress: an explicitly approved exceptional recovery Job
 captured real stopped state on **2026-11-07**. See
 [artifact and full evidence](RECOVERY_CAPTURE_2026-11-07.md). It is **crash-consistent,

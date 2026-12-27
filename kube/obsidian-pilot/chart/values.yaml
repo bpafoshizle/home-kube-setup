@@ -31,9 +31,14 @@ cortex:
     - path: oauth.db
     - path: .pilot-cortex-state.json
 livesync:
+  # Historical pin; do not apply the held pilot's old values. A fresh isolated
+  # 1.0.52 candidate must explicitly opt in to its reviewed digest and identity.
   image: ghcr.io/vrtmrz/livesync-cli@sha256:18bd63c1f7fe7a84121166a4c6f173871f8266b3bcec4bf5a2e4ada64f4b6de5
-  # Supply actual durable DB/bookkeeping paths observed after bootstrap.
+  # Legacy only; 1.0.52 has a fixed guard contract tied to its image.
   requiredState: []
+  database: ''
+  uri: ''
+  user: ''
 ingress:
   enabled: false
   hostname: ''

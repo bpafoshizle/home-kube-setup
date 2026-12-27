@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import subprocess
 import unittest
@@ -61,6 +62,59 @@ class RestartRecoveryChartTests(unittest.TestCase):
         result = subprocess.run(["helm", "template", "obsidian-pilot", str(FOLDER / "chart"),
             "-f", str(FOLDER / "pilot-values.yaml"), "--set", "cortex.readOnly=false"], capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
+
+
+class ScopedLiveSyncChartTests(unittest.TestCase):
+    image = ("ghcr.io/vrtmrz/livesync-cli@sha256:"
+             "cf9c28ca544e5e84e8825185a81032559c5503ad812c6cd66be4a714bca78a4f")
+
+    def render(self, *overrides, **livesync):
+        values = {
+            "enabled": True, "maintenanceHold": True, "vaultId": "synthetic",
+            "ownerNode": "test-worker", "ownerReleaseConfigMap": "synthetic-owner",
+            "publicOrigin": "https://synthetic.invalid.ts.net",
+            "claims": {"vault": "synthetic-vault", "livesync": "synthetic-state", "cortex": "synthetic-cortex"},
+            "mountSources": {"vault": "nas:/synthetic/vault", "livesync": "nas:/synthetic/state",
+                             "cortex": "/dev/test"},
+            "cortex": {"lunUUID": "test-lun", "filesystemUUID": "test-fs", "authSecret": "synthetic-cortex"},
+            "livesync": {"image": self.image, "database": "synthetic-db",
+                         "user": "synthetic-user", "uri": "http://synthetic-db:5984", **livesync},
+        }
+        return subprocess.run(["helm", "template", "synthetic", str(FOLDER / "chart"),
+                               "-f", "-", *overrides], input=yaml.safe_dump(values),
+                              capture_output=True, text=True)
+
+    def test_scoped_image_mounts_and_command_match_guard_policy(self):
+        result = self.render()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        resources = {value["kind"]: value for value in yaml.safe_load_all(result.stdout)}
+        policy = json.loads(resources["ConfigMap"]["data"]["livesync.json"])
+        self.assertEqual(policy["scopedLiveSync"], {
+            "layout": "1.0.52", "database": "synthetic-db",
+            "uri": "http://synthetic-db:5984", "user": "synthetic-user"})
+        self.assertNotIn("observedFiles", policy)
+        self.assertTrue(all("required" not in mount for mount in policy["mounts"]))
+        spec = resources["Deployment"]["spec"]
+        self.assertEqual(spec["replicas"], 0)
+        pod = spec["template"]["spec"]
+        app = next(c for c in pod["containers"] if c["name"] == "livesync")
+        self.assertEqual(app["image"], self.image)
+        self.assertEqual(pod["nodeSelector"]["kubernetes.io/arch"], "arm64")
+        self.assertEqual(app["command"][-4:], ["livesync-cli", "--vault", "/vault", "daemon"])
+        self.assertIn({"name": "LIVESYNC_DB_PATH", "value": "/data"}, app["env"])
+
+    def test_scoped_image_refuses_historical_proof_or_state_override(self):
+        for result in [
+            self.render("--set", "recoveryProofConfigMap=old-proof,accessHold=true"),
+            self.render(requiredState=[{"path": ".livesync/runtime/keyvalue-db.json"}]),
+        ]:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("cannot use historical recovery proof or requiredState paths", result.stderr)
+
+    def test_unknown_image_or_missing_scoped_remote_identity_refuses(self):
+        self.assertNotEqual(self.render(image=self.image[:-64] + "a" * 64).returncode, 0)
+        for key in ["uri", "database", "user"]:
+            self.assertNotEqual(self.render(**{key: ""}).returncode, 0)
 
 
 if __name__ == "__main__":

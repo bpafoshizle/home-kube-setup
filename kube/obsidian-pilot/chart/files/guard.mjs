@@ -4,6 +4,7 @@
 import * as fs from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
 function requireCondition(value, code) {
@@ -23,6 +24,7 @@ export function diagnosticCode(error) {
     'EXPECTED_MOUNT_ABSENT', 'MARKER_CONFIG_INVALID', 'IDENTITY_MARKER_INVALID',
     'STORAGE_IDENTITY_MISMATCH', 'STATE_CONFIG_INVALID', 'REQUIRED_STATE_ABSENT',
     'PRIVATE_STATE_PERMISSIONS_INVALID', 'REQUIRED_STATE_IDENTITY_MISMATCH',
+    'REQUIRED_STATE_SHAPE_INVALID', 'LIVESYNC_RECONSTRUCTION_PRESENT',
     'STORAGE_CHECK_TIMEOUT', 'INVOCATION_INVALID']);
   return known.has(error?.message) ? error.message : 'CHECK_FAILED';
 }
@@ -109,6 +111,91 @@ async function verifyObservedFiles(config, io) {
   }
 }
 
+// LiveSync CLI 1.0.52 hashes the internal LevelDB vault name and the canonical
+// vault mount path, NOT the remote CouchDB database name or the host/PVC path.
+const livesyncDatabaseBase = 'headless-vault';
+const livesyncVaultPath = '/vault';
+const sha256 = value => createHash('sha256').update(value, 'utf8').digest('hex');
+
+async function verifyScopedLiveSync(policy, config, io) {
+  const root = '/data';
+  requireCondition(policy?.layout === '1.0.52' && config.observedFiles === undefined &&
+    [root, livesyncVaultPath].every(path => config.mounts.some(mount => mount.path === path)) &&
+    [policy.database, policy.uri, policy.user].every(value => typeof value === 'string' && value.length > 0),
+    'STATE_CONFIG_INVALID');
+
+  async function file(relative) {
+    const components = relative.split('/');
+    let path = root;
+    for (const [i, component] of components.entries()) {
+      path += '/' + component;
+      const stat = await io.lstat(path);
+      requireCondition(!stat.isSymbolicLink() && (i === components.length - 1 ?
+        stat.isFile() : stat.isDirectory()), 'REQUIRED_STATE_ABSENT');
+      if (i === components.length - 1) return {path, stat};
+    }
+  }
+  async function json(relative, predicate, privateFile = false) {
+    const {path, stat} = await file(relative);
+    if (privateFile) requireCondition((stat.mode & 0o077) === 0, 'PRIVATE_STATE_PERMISSIONS_INVALID');
+    const value = await readJsonStable(io, path);
+    requireCondition(predicate(value), 'REQUIRED_STATE_SHAPE_INVALID');
+    return value;
+  }
+  function record(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
+  function identity(actual, expected) {
+    requireCondition(Object.entries(expected).every(([key, value]) => actual[key] === value),
+      'REQUIRED_STATE_IDENTITY_MISMATCH');
+  }
+
+  const settings = await json('.livesync/settings.json', record, true);
+  identity(settings, {
+    couchDB_DBNAME: policy.database, couchDB_URI: policy.uri, couchDB_USER: policy.user,
+    isConfigured: true, encrypt: true, liveSync: true, resolveConflictsByNewerFile: false,
+    useIndexedDBAdapter: false,
+  });
+  // fetch/rebuild can persist a new local suffix (normally "headless-app").
+  // An initial-state marker must attest the selection after reconstruction.
+  const suffix = settings.additionalSuffixOfDatabaseName;
+  requireCondition(typeof suffix === 'string' && /^[a-zA-Z0-9_-]{0,64}$/.test(suffix),
+    'REQUIRED_STATE_SHAPE_INVALID');
+  const databaseName = suffix ? `${livesyncDatabaseBase}-${suffix}` : livesyncDatabaseBase;
+  identity(await json('.pilot-sync-initialized.json', record), {
+    vault: config.vault, initialized: true, layout: policy.layout,
+    database: policy.database, databaseName, vaultPath: livesyncVaultPath,
+  });
+  try {
+    await io.lstat(`${root}/.livesync/reconstruction.json`);
+    throw new Error('LIVESYNC_RECONSTRUCTION_PRESENT');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+
+  // Both active scoped files must already exist. Bootstrap must exercise the
+  // watcher before stamping initialized state. No scan, import or fallback.
+  const runtime = '.livesync/runtime';
+  const scope = `${runtime}/scopes/${sha256(databaseName)}/${sha256(livesyncVaultPath)}`;
+  await json(`${scope}/keyvalue-db.json`, record);
+  const eventTypes = ['CREATE', 'CHANGED', 'DELETE', 'RENAME', 'INTERNAL'];
+  function storageEvent(entry) {
+    if (!record(entry)) return false;
+    if (entry.type === 'SENTINEL_FLUSH') return true;
+    const filePath = entry.args?.file?.path;
+    const oldPath = entry.args?.oldPath;
+    return eventTypes.includes(entry.type) && typeof filePath === 'string' && filePath.length > 0 &&
+      (entry.type !== 'RENAME' || (typeof oldPath === 'string' && oldPath.length > 0));
+  }
+  await json(`${scope}/storage-events.json`, value => Array.isArray(value) && value.every(storageEvent));
+  // This device-level string map is deliberately unscoped in 1.0.52.
+  await json(`${runtime}/local-storage.json`, value => record(value) &&
+    Object.values(value).every(entry => typeof entry === 'string'));
+  const level = `${databaseName}-livesync-v2`;
+  const {path} = await file(`${level}/CURRENT`);
+  const manifest = await io.readFile(path, 'utf8');
+  requireCondition(/^MANIFEST-[0-9]+\n$/.test(manifest), 'REQUIRED_STATE_SHAPE_INVALID');
+  requireCondition((await file(`${level}/${manifest.trimEnd()}`)).stat.size > 0, 'REQUIRED_STATE_ABSENT');
+}
+
 export async function verify(config, dependencies = fs) {
   const { readFile, lstat, statfs } = dependencies;
   requireCondition(config.vault && config.podUID && config.node && config.releaseFile &&
@@ -149,7 +236,8 @@ export async function verify(config, dependencies = fs) {
     }
     warning = checkCapacity(await statfs(expected.path, { bigint: true }), expected.capacity ?? {}) || warning;
   }
-  await verifyObservedFiles(config, dependencies);
+  if (config.scopedLiveSync !== undefined) await verifyScopedLiveSync(config.scopedLiveSync, config, dependencies);
+  else await verifyObservedFiles(config, dependencies);
   return { warning };
 }
 
