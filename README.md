@@ -26,7 +26,7 @@ graph TD
 
     subgraph "Networking"
         D[MetalLB]
-        E[Nginx Ingress]
+        E[Tailscale Operator]
     end
 
     B1 & B2 & B3 & B4 & B5 <--> C
@@ -36,13 +36,12 @@ graph TD
 ## Infrastructure Stack
 
 - **Compute**: Raspberry Pi 4 cluster (8GB models).
-- **OS**: Ubuntu LTS (currently tracking 22.04).
+- **OS**: Ubuntu LTS (24.04 LTS).
 - **Orchestration**: Kubernetes (kubeadm-based).
 - **Networking**:
   - **CNI**: Flannel.
   - **Load Balancer**: MetalLB (Layer 2 mode).
-  - **Ingress**: Nginx Ingress Controller.
-  - **Remote Access**: Tailscale Kubernetes Operator (subnet router to tailnet).
+  - **Ingress & Remote Access**: Tailscale Kubernetes Operator (Managed HTTPS Ingress + subnet router).
 - **Storage**: Synology NAS via NFS (dynamic provisioning using `nfs-subdir-external-provisioner`).
 - **Provisioning**: Ansible.
 

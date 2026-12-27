@@ -4,6 +4,7 @@
 #
 # Services exposed:
 #   - headlamp              → https://homelab-headlamp.tail55ae3f.ts.net
+#   - media stack           → https://homelab-media.tail55ae3f.ts.net/{transmission,sonarr,radarr,prowlarr}
 #   - openclaw (personal)   → http://openclaw-personal:18789
 #   - openclaw (citepulse)  → http://openclaw-citepulse:18789
 #   - postgresql            → homelab-postgres:5432
@@ -27,6 +28,12 @@ echo "--- Headlamp ---"
 kubectl apply -f "$SCRIPT_DIR/../kube/headlamp/headlamp-ingress.yaml" \
     2>/dev/null && echo "  ✓ Applied" || echo "  ⚠ Failed to apply (is headlamp namespace created?)"
 
+# ── Media Stack ───────────────────────────────────────────────────────────────
+echo ""
+echo "--- Media Stack ---"
+kubectl apply -f "$SCRIPT_DIR/../kube/media/media-ingress.yaml" \
+    2>/dev/null && echo "  ✓ Applied" || echo "  ⚠ Failed to apply (is media namespace created?)"
+
 # ── PostgreSQL ────────────────────────────────────────────────────────────────
 echo ""
 echo "--- PostgreSQL ---"
@@ -49,6 +56,7 @@ echo "  ┌──────────────────────┬
 echo "  │ Service              │ Tailnet URL                               │"
 echo "  ├──────────────────────┼───────────────────────────────────────────┤"
 echo "  │ Headlamp (K8s UI)    │ https://homelab-headlamp.tail55ae3f.ts.net│"
+echo "  │ Media Stack          │ https://homelab-media.tail55ae3f.ts.net   │"
 echo "  │ OpenClaw (personal)  │ http://openclaw-personal:18789            │"
 echo "  │ OpenClaw (citepulse) │ http://openclaw-citepulse:18789           │"
 echo "  │ PostgreSQL           │ homelab-postgres:5432                     │"

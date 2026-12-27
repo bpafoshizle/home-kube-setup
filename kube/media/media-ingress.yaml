@@ -1,0 +1,49 @@
+---
+# Tailscale Managed Ingress for Media Stack (HTTPS)
+# Replaces retired ingress-nginx media-ingress (issue #92).
+# Automatically provisions a Let's Encrypt certificate and MagicDNS hostname.
+# URL: https://homelab-media.tail55ae3f.ts.net/{transmission,sonarr,radarr,prowlarr}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: media-tailscale-ingress
+  namespace: media
+  annotations:
+    tailscale.com/hostname: homelab-media
+spec:
+  ingressClassName: tailscale
+  tls:
+    - hosts:
+        - homelab-media.tail55ae3f.ts.net
+  rules:
+    - host: homelab-media.tail55ae3f.ts.net
+      http:
+        paths:
+          - path: /transmission
+            pathType: Prefix
+            backend:
+              service:
+                name: transmission-transmission-openvpn
+                port:
+                  number: 80
+          - path: /sonarr
+            pathType: Prefix
+            backend:
+              service:
+                name: sonarr
+                port:
+                  number: 80
+          - path: /radarr
+            pathType: Prefix
+            backend:
+              service:
+                name: radarr
+                port:
+                  number: 80
+          - path: /prowlarr
+            pathType: Prefix
+            backend:
+              service:
+                name: prowlarr
+                port:
+                  number: 80
