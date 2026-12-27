@@ -105,8 +105,16 @@ Tracked on `bpafoshizle/home-kube-setup`:
 - **#94** — Master Roadmap: Core Infrastructure Upgrade Roadmap (Dec 2026)
 - **#88** — Investigate Synology NAS (`lynott`) NFS outage, finish quick-win rollouts, audit high pod restarts *(quick wins completed)*
 - **#93** — Clean up archived workloads (`kubernetes-dashboard` replaced with **Headlamp `0.47.0`** at `https://homelab-headlamp.tail55ae3f.ts.net` via Tailscale Ingress; `jackett` uninstalled and `/jackett` removed from `media-ingress` since Prowlarr handles all indexers; broken 404 Helm repos `kubernetes-dashboard` & `bananaspliff` removed) — **Completed 2026-12-26**
-- **#90** — Upgrade core networking & cluster utilities: Flannel (`v0.26.2` → `v0.29.0`), MetalLB (`v0.13.9` → `v0.16.2`), `metrics-server` (`v0.5.2` → `v0.9.2`, off `k8s.gcr.io`), `nfs-subdir-external-provisioner` (off `k8s.gcr.io`)
+- **#90** — Upgrade core networking & cluster utilities — **Completed 2026-12-26**:
+  - **Flannel** (`kube-flannel`): `v0.26.2` → **`v0.29.0`** (`5/5 Ready`, 0 restarts)
+  - **MetalLB** (`kube-system`): `v0.13.9` → **`v0.16.2`** (`controller` + `5/5 speakers Ready`, `frrk8s.enabled=false` & `speaker.frr.enabled=false` in `kube/metallb-nginx-certmanager/00-metallb-values.yml` for Layer 2 only; all LoadBalancer VIPs `192.168.0.200`–`208` verified reachable)
+  - **`metrics-server`** (`kube-system`): `v0.5.2` (`k8s.gcr.io`) → **`v0.9.2`** (`registry.k8s.io`, `--kubelet-insecure-tls` preserved; `kubectl top nodes` verified across all 5 nodes)
+  - **`nfs-subdir-external-provisioner`** (`default`): migrated `k8s.gcr.io` → **`registry.k8s.io/sig-storage/nfs-subdir-external-provisioner:v4.0.2`** (`1/1 Ready`, leader lease acquired)
 - **#91** — Upgrade `cert-manager` (`v1.11.0` → `v1.22.0`; 0 active `Certificate` objects)
 - **#92** — Retire `ingress-nginx` (`1.7.0`, archived Mar 2026) and migrate `media/media-ingress`
 - **#89** — Upgrade Kubernetes `v1.33.6` (EOL 2026-06-28) → `v1.38.0` (stepped via `1.34` → `1.35` → `1.36` → `1.37` → `1.38`) and align Ubuntu 24.04 kernels
+
+### Troubleshooting Note: `kube-controller-manager` Panic During MetalLB Upgrade (`v1.33.6`)
+- **Symptoms**: During the MetalLB `v0.13.9` → `v0.16.2` upgrade, `kube-controller-manager-bletchley001` entered `CrashLoopBackOff` with `panic: runtime error: index out of range [0] with length 0` at `endpoints_controller.go:223` (`svc.Spec.IPFamilies[0]`) on the 50-byte Service key `kube-system/nginx-ingress-ingress-nginx-controller` (created Apr 2023), stalling the `metallb-speaker` DaemonSet rollout and leaving both old (`v0.13.9`) and new (`v0.16.2`) MetalLB controllers running.
+- **Fix**: Deleted the stale `v0.13.9` `metallb-controller` pod and explicitly patched `ipFamilies: ["IPv4"]` + `ipFamilyPolicy: "SingleStack"` onto `kube-system/nginx-ingress-ingress-nginx-controller` so etcd persisted the defaulted fields. `kube-controller-manager` immediately recovered (`1/1 Running`) and the MetalLB `v0.16.2` rollout completed cleanly.
 

@@ -1,0 +1,16 @@
+# MetalLB Helm Chart Values — Layer 2 Mode (Home Kubernetes Cluster)
+# Chart: https://metallb.github.io/metallb
+# IP pools and L2 advertisements are managed via CRDs:
+#   - kube/metallb-nginx-certmanager/IPAddressPool.yml
+#   - kube/metallb-nginx-certmanager/L2Advertisement.yml
+
+crds:
+  enabled: true
+
+# Disable FRR / frr-k8s BGP backends — cluster uses Layer 2 only
+frrk8s:
+  enabled: false
+
+speaker:
+  frr:
+    enabled: false
