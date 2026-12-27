@@ -3,7 +3,7 @@
 # Run this AFTER the Tailscale operator is deployed (09-deploy-tailscale.sh).
 #
 # Services exposed:
-#   - kubernetes-dashboard  → https://kubernetes-dashboard
+#   - headlamp              → https://homelab-headlamp.tail55ae3f.ts.net
 #   - openclaw (personal)   → http://openclaw-personal:18789
 #   - openclaw (citepulse)  → http://openclaw-citepulse:18789
 #   - postgresql            → homelab-postgres:5432
@@ -21,14 +21,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 echo "=== Exposing all services to Tailscale tailnet ==="
 
-# ── Kubernetes Dashboard ──────────────────────────────────────────────────────
+# ── Headlamp (Kubernetes Web UI) ──────────────────────────────────────────────
 echo ""
-echo "--- Kubernetes Dashboard ---"
-kubectl patch svc kubernetes-dashboard-kong-proxy \
-    -n kubernetes-dashboard \
-    --type merge \
-    --patch-file "$SCRIPT_DIR/../kube/kubernetes-dashboard/expose-dashboard.yaml" \
-    2>/dev/null && echo "  ✓ Patched" || echo "  ⚠ Service not found (is the dashboard deployed?)"
+echo "--- Headlamp ---"
+kubectl apply -f "$SCRIPT_DIR/../kube/headlamp/headlamp-ingress.yaml" \
+    2>/dev/null && echo "  ✓ Applied" || echo "  ⚠ Failed to apply (is headlamp namespace created?)"
 
 # ── PostgreSQL ────────────────────────────────────────────────────────────────
 echo ""
@@ -51,7 +48,7 @@ echo ""
 echo "  ┌──────────────────────┬───────────────────────────────────────────┐"
 echo "  │ Service              │ Tailnet URL                               │"
 echo "  ├──────────────────────┼───────────────────────────────────────────┤"
-echo "  │ K8s Dashboard        │ https://kubernetes-dashboard              │"
+echo "  │ Headlamp (K8s UI)    │ https://homelab-headlamp.tail55ae3f.ts.net│"
 echo "  │ OpenClaw (personal)  │ http://openclaw-personal:18789            │"
 echo "  │ OpenClaw (citepulse) │ http://openclaw-citepulse:18789           │"
 echo "  │ PostgreSQL           │ homelab-postgres:5432                     │"
