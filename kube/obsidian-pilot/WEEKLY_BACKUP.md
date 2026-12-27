@@ -38,7 +38,10 @@ grant, crash capture and its key are outside this workflow.
    staged receipt. After guards start both children, the runner verifies the
    same worker and actual block devices, zero restarts, Cortex readiness and
    authenticated read-only MCP on localhost. It labels only the checked Pod
-   for access and verifies its exact ready Service endpoint.
+   for access and verifies its exact ready Service endpoint. With two block
+   claims, both guards wait for the runner to attest the actual device numbers
+   from the expected serials and filesystems after mounting. Linux `/dev/sd*`
+   names may change between owners.
 6. A destination-only Pod independently authenticates the pending ciphertext
    against the captured inventory and authenticates all prior generations
    before final publication. It fsyncs the renamed generation, verifies its
@@ -68,8 +71,10 @@ exact-UID grant are separate prerequisites.
 The overlay pins LiveSync CLI **1.0.58** and Cortex **1.10.1**, the current
 releases reviewed on December 27. Use CouchDB **3.5.4** for the separate
 disposable instance (`couchdb@sha256:5f8a06dd9abc87a90bebd86aee882d402314d68ebc3149b916f82677d63ade8e`).
-The older 1.0.52/NFS workflow remains supported for an existing scoped synthetic
-owner. [LiveSync 1.0.58](https://github.com/vrtmrz/obsidian-livesync/releases/tag/1.0.58)
+The older 1.0.52/NFS layout remains supported. An existing synthetic owner must
+already run the guard version in this checkout; a different guard requires a
+separately controlled chart and owner transition before using this runner.
+[LiveSync 1.0.58](https://github.com/vrtmrz/obsidian-livesync/releases/tag/1.0.58)
 moves active key/value and replication queue state to SQLite; the exact ARM64
 artifact requires WAL. It must use a dedicated iSCSI/ext4 LiveSync state claim
 and its initialized `state` subPath, separate from the Cortex LUN. The vault

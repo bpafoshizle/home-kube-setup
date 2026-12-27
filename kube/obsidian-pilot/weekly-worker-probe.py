@@ -82,11 +82,13 @@ def check(plan):
     for line in mounts.splitlines():
         left, right = (part.split() for part in line.split(" - "))
         if left[2] in roles and "/volumes/kubernetes.io~iscsi/" in left[4]:
-            demand(owner in left[4].split("/") and right[0] == "ext4")
+            role = roles[left[2]]
+            demand(owner in left[4].split("/") and right[0] == "ext4" and
+                   Path(left[4]).name == plan["block"][role]["pv"])
             if plan["readOnly"]:
                 demand("ro" in left[5].split(",") and "ro" in right[2].split(",") and
                        {"noload", "norecovery"} & set(right[2].split(",")))
-            roots[roles[left[2]]].append(Path(left[4]))
+            roots[role].append(Path(left[4]))
     demand(all(len(paths) == 1 for paths in roots.values()))
     proofs = []
     lost = roots["cortex"][0] / "lost+found"
@@ -95,7 +97,8 @@ def check(plan):
         demand(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and info.st_nlink == 2 and not any(lost.iterdir()))
         stamp = [info.st_dev, info.st_ino, info.st_mode, info.st_nlink, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
         proofs = [{"path": "/cortex/lost+found", "empty": True, "ownerUID": 0, "stamp": list(map(str, stamp))}]
-    return {"node": plan["node"], "owner": owner, "mountedDeviceVerified": True, "emptyDirectoryProofs": proofs}
+    return {"node": plan["node"], "owner": owner, "mountedDeviceVerified": True,
+            "blockDevices": devices, "emptyDirectoryProofs": proofs}
 
 
 if __name__ == "__main__":

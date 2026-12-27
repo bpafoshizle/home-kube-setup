@@ -237,13 +237,19 @@ class WeeklyBackup:
             demand(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.@-]*", host))
             expected_owner = owner if name == self.node else None
             plan = {"node": name, "owner": expected_owner, "absentOwner": absent, "readOnly": read_only,
-                    "block": self.block, "nfs": [source for role, source in self.nfs.items() if role != "destination"],
+                    "block": {role: {**block, "pv": self.initial_bindings[role][1]["metadata"]["name"]}
+                              for role, block in self.block.items()},
+                    "nfs": [source for role, source in self.nfs.items() if role != "destination"],
                     "sourcePVs": [self.initial_bindings[role][1]["metadata"]["name"] for role in SOURCES]}
             remote = "sudo -n python3 - " + shlex.quote(json.dumps(plan))
             report = json.loads(command(["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
                                          "-o", "ConnectTimeout=8", host, remote], code, 25))
             demand(report["node"] == name and (report.get("owner") == expected_owner and
                    report.get("mountedDeviceVerified") is True if expected_owner else report.get("idle") is True))
+            if expected_owner:
+                devices = report["blockDevices"]
+                demand(devices.keys() == self.block.keys() and len(set(devices.values())) == len(devices) and
+                       all(re.fullmatch(r"\d+:\d+", device) for device in devices.values()))
             return name, report
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(self.workers)) as pool:
@@ -294,6 +300,8 @@ class WeeklyBackup:
                 demand(mounts["/data"]["types"] == ["ext4"] and
                        identity["lun_uuid"] == self.block[role]["serial"] and
                        identity["filesystem_uuid"] == self.block[role]["fsUUID"])
+                if "sync" in self.block:
+                    demand(mounts["/data"].get("blockRole") == role and "source" not in mounts["/data"])
 
     def check_app_pod(self, pod):
         expected = self.deployment_spec["template"]["spec"]
@@ -334,7 +342,7 @@ class WeeklyBackup:
         self.check_guards(spec)
         self.mounts = {v["name"]: v for v in containers["livesync"]["volumeMounts"]}
         if "sync" in self.block:
-            demand(bool(self.mounts["sync"].get("subPath")))
+            demand(self.mounts["sync"].get("subPath") == "state")
         self.recovery_configuration = {
             "images": {name: c["image"] for name, c in containers.items()},
             "origin": auth["PUBLIC_URL"]["value"], "cortexReadOnly": True, "ownerNode": self.node,
@@ -351,7 +359,9 @@ class WeeklyBackup:
                {"podUID": uid(pod), "node": self.node, "vault": self.vault} and not owner.get("immutable"))
         self.previous_grant = owner
         self.consumers({uid(pod)})
-        self.worker_check(uid(pod))
+        proof = self.worker_check(uid(pod))[self.node]
+        if "sync" in self.block:
+            demand(grant.get("blockDevices") == proof["blockDevices"])
         return pod
 
     def stop(self, original):
@@ -571,6 +581,29 @@ class WeeklyBackup:
                    endpoint["conditions"].get("terminating") is not True for endpoint in ready))
         return True
 
+    def attest_resuming_blocks(self, candidate, grant):
+        name = candidate["metadata"]["name"]
+        candidate_uid = uid(candidate)
+
+        def waiting_for_grant(pod):
+            demand(uid(pod) == candidate_uid and not pod["metadata"].get("deletionTimestamp"))
+            demand(pod["spec"].get("nodeName") in (None, self.node))
+            current = statuses(pod)
+            demand(all(status["restartCount"] == 0 and "terminated" not in status["state"] for status in current.values()))
+            return current.keys() == APPS and all("running" in status["state"] for status in current.values())
+
+        wait(lambda: self.get("pod", name), waiting_for_grant, 150)
+        devices = self.worker_check(candidate_uid)[self.node]["blockDevices"]
+        self.read_lease()
+        self.deployment(1)
+        self.consumers({candidate_uid})
+        demand(waiting_for_grant(self.get("pod", name)))
+        current_grant = self.get("configmap", self.owner_cm)
+        expected = json.loads(grant["data"]["release.json"])
+        demand(uid(current_grant) == uid(grant) and current_grant["data"] == grant["data"])
+        self.patch("configmap", current_grant, [replace("/data/release.json", json.dumps({
+            **expected, "blockDevices": devices}))])
+
     def run(self):
         original = self.preflight()
         self.began = now()
@@ -633,9 +666,11 @@ class WeeklyBackup:
         old = self.get("configmap", self.owner_cm)
         demand(uid(old) == uid(self.previous_grant) and old["data"] == self.previous_grant["data"])
         self.read_lease()
-        self.patch("configmap", old, [replace("/data/release.json", json.dumps({
+        grant = self.patch("configmap", old, [replace("/data/release.json", json.dumps({
             "vault": self.vault, "node": self.node, "podUID": uid(candidate), "maintenanceTransaction": self.tx}))])
         self.release("restart", candidate, capture_stop, backup)
+        if "sync" in self.block:
+            self.attest_resuming_blocks(candidate, grant)
         resumed = wait(lambda: self.get("pod", candidate["metadata"]["name"]), healthy_apps, 300)
         demand(uid(resumed) == uid(candidate) and resumed["spec"]["nodeName"] == self.node)
         resumed_evidence = self.validate_resumed(resumed)
