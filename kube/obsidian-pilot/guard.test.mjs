@@ -228,6 +228,39 @@ test('1.0.52 validates the exact active files without reading retained legacy ar
   assert.deepEqual(await verify(config, dependencies), {warning: false});
 });
 
+test('1.0.58 requires ext4 and a scoped SQLite WAL header, and refuses pending JSON import', async () => {
+  const {config, dependencies, files, initialized} = scopedFixture();
+  const sqlite = `${scope}/keyvalue-db.sqlite`;
+  const header = Buffer.alloc(100);
+  header.write('SQLite format 3\0');
+  header[18] = header[19] = 2;
+  files.delete(kv);
+  files.set(sqlite, header);
+  config.scopedLiveSync.layout = '1.0.58';
+  files.set(initializedPath, JSON.stringify({...initialized, layout: '1.0.58'}));
+  config.mounts[0].identity.filesystem_uuid = 'expected-fs';
+  files.set('/data/.pilot-storage.json', '{"vault":"pilot","lun_uuid":"expected-lun","filesystem_uuid":"expected-fs"}');
+  dependencies.open = async file => {
+    assert.equal(file, sqlite);
+    return {
+      async read(buffer) { return {bytesRead: header.copy(buffer)}; },
+      async close() {},
+    };
+  };
+  assert.deepEqual(await verify(config, dependencies), {warning: false});
+  header[18] = 1;
+  await assert.rejects(verify(config, dependencies), /REQUIRED_STATE_SHAPE_INVALID/);
+  header[18] = 2;
+  files.set(kv, '{}');
+  await assert.rejects(verify(config, dependencies), /LIVESYNC_RECONSTRUCTION_PRESENT/);
+  files.delete(kv);
+  config.mounts[0].types.push('nfs4');
+  await assert.rejects(verify(config, dependencies), /STATE_CONFIG_INVALID/);
+  config.mounts[0].types = ['ext4'];
+  files.delete(sqlite);
+  await assert.rejects(verify(config, dependencies), {code: 'ENOENT'});
+});
+
 test('missing active state fails even with legacy, wrong-vault and wrong-database copies', async () => {
   for (const missing of [settingsPath, initializedPath, kv, queue, device, `${level}/CURRENT`,
     `${level}/MANIFEST-000001`]) {

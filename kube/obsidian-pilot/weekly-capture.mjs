@@ -25,6 +25,8 @@ async function destinationCheck(plan) {
 }
 
 async function sourceCheck(plan) {
+  requireCondition(plan.blockRoles.includes('cortex') && plan.blockRoles.every(role => ['sync','cortex'].includes(role)));
+  const blockPaths = plan.blockRoles.map(role => role === 'sync' ? '/data' : '/cortex');
   const mountinfo = await fs.readFile('/proc/self/mountinfo', 'utf8');
   for (const path of ['/vault', '/data', '/cortex', '/work']) {
     const rows = mountinfo.trimEnd().split('\n').map(line => line.split(' - ').map(side => side.split(' ')))
@@ -33,7 +35,7 @@ async function sourceCheck(plan) {
     const [[left, right]] = rows;
     if (path === '/work') requireCondition(right[0] === 'tmpfs');
     else requireCondition(left[5].split(',').includes('ro'));
-    if (path === '/cortex') {
+    if (blockPaths.includes(path)) {
       const options = right[2].split(',');
       requireCondition(options.includes('ro') && (options.includes('noload') || options.includes('norecovery')));
     }
@@ -73,8 +75,9 @@ async function capture(plan, key) {
   await fs.writeFile(`${roots.configuration}/configuration.json`, JSON.stringify({
     ...plan, stoppedOwner: plan.stopProof, captureUID: uid,
   }), {flag: 'wx', mode: 0o600});
+  const chapKeys = ['node.session.auth.username', 'node.session.auth.password'];
   for (const [directory, names] of [
-    ['/chap', ['node.session.auth.username', 'node.session.auth.password']],
+    ...plan.blockRoles.map(role => ['/chap-' + role, chapKeys]),
     ['/auth', ['token']],
   ]) {
     const fields = {};

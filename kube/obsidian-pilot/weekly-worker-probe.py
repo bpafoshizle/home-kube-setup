@@ -1,5 +1,6 @@
 """Read-only host probe, supplied on stdin by the weekly controller."""
 import json
+import errno
 import os
 from pathlib import Path
 import stat
@@ -12,26 +13,31 @@ def demand(condition):
         raise RuntimeError("WEEKLY_HOST_PROBE_REFUSED")
 
 
-def check(plan):
-    demand(os.getuid() == 0 and os.uname().nodename == plan["node"])
-    owner = plan.get("owner")
-    iscsi = plan["iscsi"]
+def device_number(block, sessions, owner):
+    iscsi = block["iscsi"]
     device = Path("/dev/disk/by-path") / (
         f"ip-{iscsi['targetPortal']}-iscsi-{iscsi['iqn']}-lun-{iscsi['lun']}")
-    session = subprocess.run(["iscsiadm", "-m", "session"], capture_output=True, text=True, timeout=8)
-    demand(session.returncode in (0, 21))
-    matching = [line.split() for line in session.stdout.splitlines() if iscsi["iqn"] in line.split()]
+    matching = [line for line in sessions if iscsi["iqn"] in line]
     demand(len(matching) == int(bool(owner)))
-    number = None
     if owner:
         demand(matching[0][2].split(",")[0] == iscsi["targetPortal"])
         disk, = json.loads(subprocess.check_output(
             ["lsblk", "-Jbd", "-o", "TYPE,SERIAL,FSTYPE,UUID", str(device)], timeout=8))["blockdevices"]
-        demand(disk == {"type": "disk", "serial": plan["serial"], "fstype": "ext4", "uuid": plan["fsUUID"]})
+        demand(disk == {"type": "disk", "serial": block["serial"], "fstype": "ext4", "uuid": block["fsUUID"]})
         rdev = device.stat().st_rdev
-        number = f"{os.major(rdev)}:{os.minor(rdev)}"
-    else:
-        demand(not device.exists() and not device.is_symlink())
+        return f"{os.major(rdev)}:{os.minor(rdev)}"
+    demand(not device.exists() and not device.is_symlink())
+
+
+def check(plan):
+    demand(os.getuid() == 0 and os.uname().nodename == plan["node"])
+    owner = plan.get("owner")
+    session = subprocess.run(["iscsiadm", "-m", "session"], capture_output=True, text=True, timeout=8)
+    demand(session.returncode in (0, 21))
+    sessions = [line.split() for line in session.stdout.splitlines()]
+    devices = {role: device_number(block, sessions, owner) for role, block in plan["block"].items()}
+    if owner:
+        demand(len(set(devices.values())) == len(devices))
 
     # Check each live mount namespace. /proc/1 is also read explicitly for the
     # kubelet volume path used to bind the lost+found attestation to the device.
@@ -46,20 +52,20 @@ def check(plan):
                 seen.add(inode)
         except (FileNotFoundError, ProcessLookupError):
             continue
-        except PermissionError:
+        except OSError as error:
             # A task that exited between reads has no remaining namespace.
             try:
                 state = next(line for line in (process / "status").read_text().splitlines()
                              if line.startswith("State:")).split()[1]
             except FileNotFoundError:
                 continue
-            demand(state in ("Z", "X"))
+            demand(error.errno in (errno.EACCES, errno.EPERM, errno.EINVAL) and state in ("Z", "X"))
     old = plan.get("absentOwner")
     for inventory in inventories:
         for line in inventory.splitlines():
             left, right = (part.split() for part in line.split(" - "))
             demand(not old or old not in left[4])
-            if owner and left[2] == number:
+            if owner and left[2] in devices.values():
                 if "/pods/" in left[4]:
                     demand(owner in left[4].split("/"))
                 if plan["readOnly"]:
@@ -71,18 +77,19 @@ def check(plan):
     if not owner:
         return {"node": plan["node"], "idle": True}
 
-    roots = []
+    roots = {role: [] for role in devices}
+    roles = {number: role for role, number in devices.items()}
     for line in mounts.splitlines():
         left, right = (part.split() for part in line.split(" - "))
-        if left[2] == number and "/volumes/kubernetes.io~iscsi/" in left[4]:
+        if left[2] in roles and "/volumes/kubernetes.io~iscsi/" in left[4]:
             demand(owner in left[4].split("/") and right[0] == "ext4")
             if plan["readOnly"]:
                 demand("ro" in left[5].split(",") and "ro" in right[2].split(",") and
                        {"noload", "norecovery"} & set(right[2].split(",")))
-            roots.append(Path(left[4]))
-    root, = roots
+            roots[roles[left[2]]].append(Path(left[4]))
+    demand(all(len(paths) == 1 for paths in roots.values()))
     proofs = []
-    lost = root / "lost+found"
+    lost = roots["cortex"][0] / "lost+found"
     if plan["readOnly"] and (lost.exists() or lost.is_symlink()):
         info = lost.lstat()
         demand(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and info.st_nlink == 2 and not any(lost.iterdir()))

@@ -2,7 +2,7 @@
 // This is NOT fencing: every new Pod must also be operator-released BEFORE
 // scheduling/mounting. An unreachable former worker must be physically fenced.
 import * as fs from 'node:fs/promises';
-import { realpathSync } from 'node:fs';
+import { constants, realpathSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
@@ -111,7 +111,7 @@ async function verifyObservedFiles(config, io) {
   }
 }
 
-// LiveSync CLI 1.0.52 hashes the internal LevelDB vault name and the canonical
+// Scoped LiveSync hashes the internal LevelDB vault name and the canonical
 // vault mount path, NOT the remote CouchDB database name or the host/PVC path.
 const livesyncDatabaseBase = 'headless-vault';
 const livesyncVaultPath = '/vault';
@@ -119,7 +119,7 @@ const sha256 = value => createHash('sha256').update(value, 'utf8').digest('hex')
 
 async function verifyScopedLiveSync(policy, config, io) {
   const root = '/data';
-  requireCondition(policy?.layout === '1.0.52' && config.observedFiles === undefined &&
+  requireCondition(['1.0.52', '1.0.58'].includes(policy?.layout) && config.observedFiles === undefined &&
     [root, livesyncVaultPath].every(path => config.mounts.some(mount => mount.path === path)) &&
     [policy.database, policy.uri, policy.user].every(value => typeof value === 'string' && value.length > 0),
     'STATE_CONFIG_INVALID');
@@ -175,7 +175,30 @@ async function verifyScopedLiveSync(policy, config, io) {
   // watcher before stamping initialized state. No scan, import or fallback.
   const runtime = '.livesync/runtime';
   const scope = `${runtime}/scopes/${sha256(databaseName)}/${sha256(livesyncVaultPath)}`;
-  await json(`${scope}/keyvalue-db.json`, record);
+  if (policy.layout === '1.0.58') {
+    const mount = config.mounts.find(entry => entry.path === root);
+    requireCondition(mount.types.length === 1 && mount.types[0] === 'ext4' &&
+      mount.identity.lun_uuid && mount.identity.filesystem_uuid, 'STATE_CONFIG_INVALID');
+    try {
+      await io.lstat(`${root}/${scope}/keyvalue-db.json`);
+      throw new Error('LIVESYNC_RECONSTRUCTION_PRESENT');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    const {path, stat} = await file(`${scope}/keyvalue-db.sqlite`);
+    requireCondition(stat.size >= 100, 'REQUIRED_STATE_SHAPE_INVALID');
+    const fd = await io.open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const header = Buffer.alloc(100);
+      const {bytesRead} = await fd.read(header, 0, header.length, 0);
+      requireCondition(bytesRead === header.length && header.subarray(0, 16).equals(Buffer.from('SQLite format 3\0')) &&
+        header[18] === 2 && header[19] === 2, 'REQUIRED_STATE_SHAPE_INVALID');
+    } finally {
+      await fd.close();
+    }
+  } else {
+    await json(`${scope}/keyvalue-db.json`, record);
+  }
   const eventTypes = ['CREATE', 'CHANGED', 'DELETE', 'RENAME', 'INTERNAL'];
   function storageEvent(entry) {
     if (!record(entry)) return false;
