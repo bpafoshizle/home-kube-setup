@@ -23,6 +23,7 @@ Production storage architecture, backup/restore procedure, and single-owner fail
 - **Orderly restart**: Canary row persisted across `kubectl rollout restart statefulset/postgresql` with clean shutdown log.
 - **Ungraceful crash WAL replay (`pg_ctl -m immediate stop`)**: Verified automatic WAL recovery (`database system was not properly shut down; automatic recovery in progress` → `redo starts at 0/23A81A8` → `redo done at 0/23DF658`, 0.01s) and canary row intact.
 - **Backup & real restore**: Executed `pg_dumpall` Job to `postgresql-backups`, verified `gzip -t`, restored archive into a fresh `pgvector/pgvector:1.0.0-pg17-bookworm` container, and verified all databases (`egroup_bot`, `fwm_bot`, `homelab`) and canary rows restored cleanly.
+- **First scheduled nightly backup & NFS decommission**: Scheduled `03:15 UTC` CronJob (`postgresql-backup-29975235`) completed cleanly in 9s; legacy NFS PVC `postgresql/postgresql-data` (`managed-nfs-storage`) was removed.
 
 ## Expanding the LUN Later (2-Way Door)
 
