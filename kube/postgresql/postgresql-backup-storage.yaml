@@ -1,0 +1,27 @@
+---
+# Retain-policy NFS StorageClass for logical backups (independent of obsidian-pilot).
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: homelab-nfs-retain
+provisioner: k8s-sigs.io/nfs-subdir-external-provisioner
+parameters:
+  archiveOnDelete: "true"
+reclaimPolicy: Retain
+volumeBindingMode: Immediate
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgresql-backups
+  namespace: postgresql
+  labels:
+    app: postgresql
+    app.kubernetes.io/component: backup
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: homelab-nfs-retain
+  resources:
+    requests:
+      storage: 20Gi

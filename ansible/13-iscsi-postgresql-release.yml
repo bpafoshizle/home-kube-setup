@@ -1,0 +1,82 @@
+---
+# Release one-time initialization session for homelab-postgresql on bletchley005
+# and delete temporary host CHAP node records before Kubernetes mounts the PV.
+- name: Verify initialized homelab-postgresql LUN is idle and release session
+  hosts: bletchley005
+  remote_user: ubuntu
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    pg_iqn: iqn.2000-01.com.synology:lynott.homelab-postgresql
+  tasks:
+    - name: Require explicit release authorization and identity parameters
+      ansible.builtin.assert:
+        that:
+          - pg_release_initialization | default(false) | bool
+          - pg_lun_uuid | default('') | length > 0
+          - pg_fs_uuid | default('') | length > 0
+          - pg_scsi_lun is defined
+
+    - name: Verify initialized ext4 filesystem and zero mounts/holders
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            import json, pathlib, subprocess, sys
+            lun, serial, fs_uuid, expected_bytes = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+            path = pathlib.Path(f'/dev/disk/by-path/ip-192.168.0.43:3260-iscsi-iqn.2000-01.com.synology:lynott.homelab-postgresql-lun-{lun}')
+            disk, = json.loads(subprocess.check_output([
+                'lsblk', '-J', '-b', '-o', 'TYPE,SIZE,SERIAL,FSTYPE,UUID,MOUNTPOINTS', str(path)
+            ]))['blockdevices']
+            assert disk['type'] == 'disk' and disk['size'] == expected_bytes
+            assert disk['serial'] == serial
+            assert disk['fstype'] == 'ext4' and disk['uuid'] == fs_uuid
+            assert not disk.get('children') and not any(disk.get('mountpoints') or [])
+            assert not list((pathlib.Path('/sys/class/block') / path.resolve().name / 'holders').iterdir())
+            assert not pathlib.Path('/run/homelab-postgresql-init').exists()
+            print('Verified initialized PostgreSQL ext4 LUN identity, no mounts/holders')
+          - "{{ pg_scsi_lun }}"
+          - "{{ pg_lun_uuid }}"
+          - "{{ pg_fs_uuid }}"
+          - "{{ pg_expected_bytes | default(21474836480) }}"
+      changed_when: false
+      check_mode: false
+
+    - name: Log out initialization session
+      ansible.builtin.command:
+        argv: [iscsiadm, -m, node, -T, '{{ pg_iqn }}', -p, '192.168.0.43:3260', --logout]
+
+    - name: Delete temporary node record and host CHAP copy
+      ansible.builtin.command:
+        argv: [iscsiadm, -m, node, -T, '{{ pg_iqn }}', --op, delete]
+
+    - name: Verify temporary target node directory is removed
+      ansible.builtin.stat:
+        path: '/etc/iscsi/nodes/{{ pg_iqn }}'
+      register: records
+
+    - name: Assert node record cleanup succeeded
+      ansible.builtin.assert:
+        that: not records.stat.exists
+
+- name: Verify zero homelab-postgresql sessions remain on any compute worker
+  hosts: kubecompute
+  remote_user: ubuntu
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    pg_iqn: iqn.2000-01.com.synology:lynott.homelab-postgresql
+  tasks:
+    - name: Inspect active sessions
+      ansible.builtin.command: iscsiadm -m session
+      register: sessions
+      changed_when: false
+      failed_when: sessions.rc not in [0, 21]
+
+    - name: Assert homelab-postgresql has no active sessions
+      ansible.builtin.assert:
+        that:
+          - pg_iqn not in (sessions.stdout | default(''))

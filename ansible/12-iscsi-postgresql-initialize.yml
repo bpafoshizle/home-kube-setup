@@ -1,0 +1,64 @@
+---
+# One-shot guarded initialization of the homelab-postgresql LUN on bletchley005.
+# Requires: -e pg_initialize_blank_lun=true -e pg_lun_uuid=<UUID> -e pg_fs_uuid=<UUID> -e pg_scsi_lun=<N>
+- name: Verify sole homelab-postgresql session ownership on bletchley005
+  hosts: kubecompute
+  remote_user: ubuntu
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    pg_iqn: iqn.2000-01.com.synology:lynott.homelab-postgresql
+  tasks:
+    - name: Require explicit initialization parameters and all four workers
+      ansible.builtin.assert:
+        that:
+          - pg_initialize_blank_lun | default(false) | bool
+          - pg_lun_uuid | default('') | length > 0
+          - pg_fs_uuid | default('') | length > 0
+          - pg_scsi_lun is defined
+          - ansible_play_hosts_all | sort == groups['kubecompute'] | sort
+
+    - name: Verify only bletchley005 holds a session for homelab-postgresql
+      ansible.builtin.command: iscsiadm -m session
+      register: sessions
+      changed_when: false
+      failed_when: sessions.rc not in [0, 21]
+      check_mode: false
+
+    - name: Assert exclusive session ownership for homelab-postgresql
+      ansible.builtin.assert:
+        that: >-
+          (inventory_hostname != 'bletchley005' and pg_iqn not in (sessions.stdout | default(''))) or
+          (inventory_hostname == 'bletchley005' and ('192.168.0.43:3260,1 ' + pg_iqn) in (sessions.stdout | default('')))
+
+- name: Format and verify homelab-postgresql LUN on bletchley005
+  hosts: bletchley005
+  remote_user: ubuntu
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Verify blank device only (check mode)
+      ansible.builtin.script:
+        cmd: >-
+          files/initialize-postgresql-iscsi.py
+          --lun-uuid {{ pg_lun_uuid }}
+          --fs-uuid {{ pg_fs_uuid }}
+          --scsi-lun {{ pg_scsi_lun }}
+          --expected-bytes {{ pg_expected_bytes | default(21474836480) }}
+        executable: python3
+      changed_when: false
+      when: ansible_check_mode
+
+    - name: Format ext4, write sentinel, unmount, and run e2fsck
+      ansible.builtin.script:
+        cmd: >-
+          files/initialize-postgresql-iscsi.py
+          --lun-uuid {{ pg_lun_uuid }}
+          --fs-uuid {{ pg_fs_uuid }}
+          --scsi-lun {{ pg_scsi_lun }}
+          --expected-bytes {{ pg_expected_bytes | default(21474836480) }}
+          --initialize-blank-lun
+        executable: python3
+      when: not ansible_check_mode
