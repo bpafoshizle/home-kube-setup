@@ -111,9 +111,11 @@ class WeeklyBackup:
         self.namespace = config["namespace"]
         self.name = config["deployment"]
         self.vault = config["vault"]
+        self.scope = config.get("scope", "synthetic")
         # The historical pilot is excluded before any API or SSH access.
         demand(re.fullmatch(r"obsidian-weekly-[a-z0-9-]+", self.namespace) and
-               self.name == self.vault == self.namespace and config["keySecret"] != "recovery-capture-key")
+               self.name == self.vault == self.namespace and config["keySecret"] != "recovery-capture-key" and
+               self.scope in ("synthetic", "live"))
         self.workers = config["workers"]
         self.node = config["node"]
         keep = config.get("keep", 2)
@@ -333,7 +335,8 @@ class WeeklyBackup:
         self.deployment_spec = d["spec"]
         meta = d["spec"]["template"]["metadata"]
         spec = d["spec"]["template"]["spec"]
-        demand(meta["annotations"]["home-kube/weekly-backup"] == "synthetic" and ACCESS not in meta["labels"] and
+        demand(meta["annotations"]["home-kube/weekly-backup"] == self.scope and
+               (self.scope != "live" or "sync" in self.block) and ACCESS not in meta["labels"] and
                d["spec"]["strategy"]["type"] == "Recreate" and not spec.get("initContainers") and
                spec["schedulingGates"] == GATE and not spec.get("nodeName") and
                spec["nodeSelector"] == {"kubernetes.io/arch": "arm64", "kubernetes.io/hostname": self.node})

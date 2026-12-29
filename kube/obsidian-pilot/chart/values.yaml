@@ -6,6 +6,8 @@ maintenanceHold: false
 accessHold: false
 # Eligibility marker only; the separately installed runner owns the schedule.
 weeklyBackupOptIn: false
+# Live enrollment is explicit and requires the reviewed dual-ext4 layout.
+weeklyBackupScope: synthetic
 recoveryProofConfigMap: ''
 vaultId: ''
 ownerNode: ''

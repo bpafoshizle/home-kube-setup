@@ -1,7 +1,9 @@
 # Coordinated weekly clean backups
 
-The workflow is implemented for an **opt-in, separate synthetic scoped LiveSync
-and read-only Cortex pilot**. It has not run against Kubernetes or Synology.
+The workflow is opt-in for separate scoped LiveSync and read-only Cortex owners.
+Synthetic deployments are the default. An explicitly approved live owner must use
+the dual-ext4 layout and set `weeklyBackupScope: live` in its chart and `scope`
+to `live` in its runner configuration. A mismatched scope refuses preflight.
 The original `obsidian-pilot` at 0/0 is ineligible. The old exit-1 stops, proof,
 grant, crash capture and its key are outside this workflow.
 
