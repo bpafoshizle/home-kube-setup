@@ -3,6 +3,7 @@
 This section contains the Kubernetes cluster documentation for the home lab.
 
 ## Index
+- `CLUSTER_APPS.md` - full catalog of running cluster workloads, storage topology, MetalLB IPs, and Tailscale endpoints.
 - `DISCORD_BOTS.md` - `egroup-bot` and `fwm-bot` deployment (`discord-harness`, Ollama Cloud `glm-5.4`, xAI `grok-4.7`).
 - `MAINTENANCE.md` - setup, operations, and maintenance workflows.
 - `MEDIA_STACK.md` - media stack deployment notes.

@@ -14,7 +14,7 @@ graph TD
 
     subgraph "Cluster Nodes (Raspberry Pi 4s)"
         B1[bletchley001 - Master]
-        B2[bletchley002 - Master]
+        B2[bletchley002 - Worker]
         B3[bletchley003 - Worker]
         B4[bletchley004 - Worker]
         B5[bletchley005 - Worker]
@@ -51,6 +51,7 @@ Detailed technical guides and historical maintenance logs have been migrated to 
 
 | Document | Description |
 | :--- | :--- |
+| 📋 [**Cluster Apps & Config**](docs/kube/CLUSTER_APPS.md) | Full catalog of running apps, images, storage classes/iSCSI LUNs, MetalLB IPs, and Tailscale URLs. |
 | 🛠️ [**Maintenance & Ops**](docs/kube/MAINTENANCE.md) | Initial setup, Ansible commands, persistence (NFS), and daily operations. |
 | 📈 [**Upgrade Log**](docs/kube/UPGRADE_LOG.md) | Kubernetes version history (1.20 → 1.38), OS migrations, and troubleshooting. |
 | 📺 [**Media Stack**](docs/kube/MEDIA_STACK.md) | Plex, Transmission, and the "Arr" suite deployment via Helm. |
