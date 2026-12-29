@@ -42,7 +42,7 @@ graph TD
   - **CNI**: Flannel.
   - **Load Balancer**: MetalLB (Layer 2 mode).
   - **Ingress & Remote Access**: Tailscale Kubernetes Operator (Managed HTTPS Ingress + subnet router).
-- **Storage**: Synology NAS via NFS (dynamic provisioning using `nfs-subdir-external-provisioner`).
+- **Storage**: Synology NAS via NFS (`managed-nfs-storage` and `homelab-nfs-retain`) plus static CHAP iSCSI LUNs (`ext4`, `Retain`) for WAL-backed databases.
 - **Provisioning**: Ansible.
 
 ## Documentation Navigator
@@ -56,6 +56,8 @@ Detailed technical guides and historical maintenance logs have been migrated to 
 | 📺 [**Media Stack**](docs/kube/MEDIA_STACK.md) | Plex, Transmission, and the "Arr" suite deployment via Helm. |
 | 🤖 [**OpenClaw**](docs/kube/OPENCLAW.md) | AI assistant deployment — two instances (Neumann + Anton) via Helm. |
 | 📝 [**Obsidian**](docs/kube/OBSIDIAN.md) | Self-hosted Obsidian vault sync — CouchDB + LiveSync via Tailscale. |
+| 🐘 [**PostgreSQL (iSCSI)**](docs/kube/POSTGRESQL_ISCSI.md) | Production PostgreSQL 17 on Synology iSCSI (`bletchley005`), WAL qualification, and nightly backups. |
+| 💬 [**Discord Bots**](docs/kube/DISCORD_BOTS.md) | `egroup-bot` and `fwm-bot` on the TypeScript `discord-harness` (`glm-5.4`, `grok-4.7` X search, Agent Skills). |
 
 ## Quick Start
 

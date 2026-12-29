@@ -75,7 +75,7 @@ devices:
     role: "nas"
     location: "home-office"
     owner: "Barret"
-    notes: "NFS storage. Synology 1520+"
+    notes: "NFS + iSCSI block storage (homelab-postgresql + Obsidian LUNs). Synology 1520+"
     tags: [storage, nas]
     status: "active"
   - hostname: OpenWrt
