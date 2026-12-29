@@ -128,6 +128,7 @@ class ScopedLiveSyncChartTests(unittest.TestCase):
         self.assertEqual(deployment["template"]["metadata"]["annotations"]["home-kube/weekly-backup"], "synthetic")
         self.assertEqual(deployment["template"]["spec"]["schedulingGates"], [{"name": "home-kube/manual-owner-release"}])
         self.assertEqual(resources["Service"]["spec"]["selector"]["home-kube/access-approved"], "true")
+        self.assertNotEqual(self.render(*options, "--set", "weeklyBackupScope=live", release=target).returncode, 0)
 
     def test_latest_live_sync_renders_with_separate_ext4_identity_only(self):
         image = ("ghcr.io/vrtmrz/livesync-cli@sha256:"
@@ -149,6 +150,11 @@ class ScopedLiveSyncChartTests(unittest.TestCase):
         self.assertEqual(policy["mounts"][1]["blockRole"], "sync")
         self.assertEqual(json.loads(config["data"]["cortex.json"])["mounts"][1]["blockRole"], "cortex")
         self.assertNotIn("source", policy["mounts"][1])
+        live = self.render(*options, "--set", "weeklyBackupScope=live", release=target, **values)
+        self.assertEqual(live.returncode, 0, live.stderr)
+        deployment = next(r for r in yaml.safe_load_all(live.stdout) if r["kind"] == "Deployment")["spec"]
+        self.assertEqual(deployment["replicas"], 0)
+        self.assertEqual(deployment["template"]["metadata"]["annotations"]["home-kube/weekly-backup"], "live")
 
 
 if __name__ == "__main__":
