@@ -1,3 +1,4 @@
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -5,26 +6,40 @@ metadata:
   namespace: postgresql
 data:
   postgresql.conf: |
-    # Optimized settings for Raspberry Pi 4 (4GB RAM) with 2GB Pod Limit
+    # Finalized PostgreSQL 17 settings for Raspberry Pi 4 (bletchley005, 2Gi Pod Limit)
+    # backed by dedicated Synology iSCSI ext4 LUN with FUA/Sync Cache enabled.
     listen_addresses = '*'
-    max_connections = 50
+    max_connections = 60
+
+    # Memory
     shared_buffers = 512MB
     effective_cache_size = 1536MB
-    maintenance_work_mem = 128MB
-    checkpoint_completion_target = 0.9
-    wal_buffers = 16MB
-    default_statistics_target = 100
-    random_page_cost = 1.1
-    effective_io_concurrency = 200
     work_mem = 16MB
+    maintenance_work_mem = 256MB
+    wal_buffers = 16MB
     huge_pages = off
-    min_wal_size = 1GB
-    max_wal_size = 4GB
 
-    # Tuning for pgvector (HNSW)
-    maintenance_work_mem = 256MB  # Increased for faster indexing
+    # WAL & Crash Durability (explicitly enforced on iSCSI + FUA)
+    fsync = on
+    synchronous_commit = on
+    full_page_writes = on
+    wal_sync_method = fdatasync
+    checkpoint_completion_target = 0.9
+    min_wal_size = 512MB
+    max_wal_size = 2GB
 
-    # Logging
+    # Planner / I/O tuned for 1GbE Synology iSCSI + SSD cache
+    default_statistics_target = 100
+    random_page_cost = 1.5
+    effective_io_concurrency = 32
+
+    # Connection hygiene (prevents stale pooled sockets from hanging)
+    tcp_keepalives_idle = 60
+    tcp_keepalives_interval = 10
+    tcp_keepalives_count = 5
+    idle_in_transaction_session_timeout = '5min'
+
+    # Observability
     log_min_duration_statement = 500
     log_checkpoints = on
     log_lock_waits = on

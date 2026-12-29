@@ -1,0 +1,82 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: egroup-bot
+  namespace: egroup-bot
+  labels:
+    app: egroup-bot
+    app.kubernetes.io/part-of: discord-harness
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: egroup-bot
+  template:
+    metadata:
+      labels:
+        app: egroup-bot
+        app.kubernetes.io/part-of: discord-harness
+    spec:
+      imagePullSecrets:
+        - name: ghcr-egroup-bot
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      containers:
+        - name: bot
+          image: ghcr.io/bpafoshizle/discord-harness:latest
+          imagePullPolicy: Always
+          ports:
+            - name: health
+              containerPort: 8080
+          env:
+            - name: BOT_ID
+              value: "egroup"
+            - name: MODEL_PROVIDER
+              value: "ollama"
+            - name: MODEL_ID
+              value: "glm-5.4"
+            - name: WEB_SEARCH_BACKEND
+              value: "ollama"
+            - name: WEB_FETCH_BACKEND
+              value: "ollama"
+            - name: X_SEARCH_BACKEND
+              value: "xai"
+            - name: XAI_SEARCH_MODEL
+              value: "grok-4.7"
+            - name: HEALTH_PORT
+              value: "8080"
+          envFrom:
+            - secretRef:
+                name: discord-harness-env
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+          startupProbe:
+            httpGet:
+              path: /readyz
+              port: health
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3

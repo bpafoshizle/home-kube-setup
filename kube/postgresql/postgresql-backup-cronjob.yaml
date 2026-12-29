@@ -1,0 +1,81 @@
+---
+# Daily online logical backup (pg_dumpall) to separate Retain NFS PVC.
+# Writes to a .tmp file, verifies gzip integrity, atomically renames into place,
+# and prunes only after the new archive is verified (keeps last 14 dumps).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgresql-backup
+  namespace: postgresql
+  labels:
+    app: postgresql
+    app.kubernetes.io/component: backup
+spec:
+  schedule: "15 3 * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app: postgresql-backup
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: pg-dumpall
+              image: pgvector/pgvector:1.0.0-pg17-bookworm
+              imagePullPolicy: IfNotPresent
+              envFrom:
+                - secretRef:
+                    name: postgresql-credentials
+              env:
+                - name: PGHOST
+                  value: "postgresql.postgresql.svc.cluster.local"
+                - name: PGPORT
+                  value: "5432"
+                - name: BACKUP_RETENTION
+                  value: "14"
+              command:
+                - /bin/sh
+                - -eu
+                - -c
+                - |
+                  export PGPASSWORD="$POSTGRES_PASSWORD"
+                  DIR="/backups/daily"
+                  mkdir -p "$DIR"
+                  TS="$(date -u +%Y%m%dT%H%M%SZ)"
+                  TMP="$DIR/.pg_dumpall-${TS}.sql.gz.tmp"
+                  FINAL="$DIR/pg_dumpall-${TS}.sql.gz"
+                  trap 'rm -f "$TMP"' EXIT
+
+                  echo "[backup] starting pg_dumpall at $TS from $PGHOST:$PGPORT"
+                  pg_dumpall -U "$POSTGRES_USER" --clean --if-exists | gzip -9 > "$TMP"
+                  gzip -t "$TMP"
+                  sync "$TMP"
+                  mv -f "$TMP" "$FINAL"
+                  sync "$DIR"
+                  SIZE="$(stat -c%s "$FINAL")"
+                  echo "[backup] verified $FINAL (${SIZE} bytes)"
+
+                  # Prune only verified old dumps beyond BACKUP_RETENTION
+                  ls -1t "$DIR"/pg_dumpall-*.sql.gz | tail -n +"$((BACKUP_RETENTION + 1))" | xargs -r rm -f
+                  echo "[backup] retained $(ls -1 "$DIR"/pg_dumpall-*.sql.gz | wc -l) archives"
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+              volumeMounts:
+                - name: backups
+                  mountPath: /backups
+          volumes:
+            - name: backups
+              persistentVolumeClaim:
+                claimName: postgresql-backups
