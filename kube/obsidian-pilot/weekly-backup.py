@@ -290,7 +290,16 @@ class WeeklyBackup:
 
     def check_guards(self, template):
         volumes = {v["name"]: v for v in template["volumes"]}
-        demand(set(volumes) == {*SOURCES, "owner", "guard"} and
+        expected_volumes = {*SOURCES, "owner", "guard"}
+        if self.scope == "live":
+            expected_volumes.add("cortex-scratch")
+            demand(volumes.get("cortex-scratch", {}).get("emptyDir") ==
+                   {"medium": "Memory", "sizeLimit": "128Mi"})
+            for container in template["containers"]:
+                scratch = [m for m in container["volumeMounts"] if m["name"] == "cortex-scratch"]
+                expected = [{"name": "cortex-scratch", "mountPath": "/tmp"}] if container["name"] == "cortex" else []
+                demand(scratch == expected)
+        demand(set(volumes) == expected_volumes and
                all(volumes[role]["persistentVolumeClaim"] == {"claimName": self.claim(role)} for role in SOURCES))
         self.owner_cm = volumes["owner"]["configMap"]["name"]
         self.guard_cm = volumes["guard"]["configMap"]["name"]
