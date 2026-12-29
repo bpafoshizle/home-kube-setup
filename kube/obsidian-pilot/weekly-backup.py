@@ -450,7 +450,8 @@ class WeeklyBackup:
 
     def plan_pod(self, plan, capture):
         name = self.tx + ("-capture" if capture else "-publish")
-        files = {file: (HERE / file).read_text() for file in ("backup-archive.mjs", "weekly-capture.mjs")}
+        files = {file: (HERE / file).read_text() for file in
+                 ("backup-archive.mjs", "weekly-capture.mjs", "livesync-sync-parameters.mjs")}
         cm = self.create("ConfigMap", name, None, immutable=True,
                          data={**files, "guard.mjs": self.guard_snapshot["guard.mjs"], "plan.json": json.dumps(plan)})
         volumes = [{"name": "plan", "configMap": {"name": name}},

@@ -3,6 +3,7 @@
 import * as fs from 'node:fs/promises';
 import {boundedCheck, parseMounts, verify} from './guard.mjs';
 import {publishWeeklyBackup, stageWeeklyBackup, verifyArchive} from './backup-archive.mjs';
+import {readSyncParameters} from './livesync-sync-parameters.mjs';
 
 const uid = process.env.POD_UID;
 const node = process.env.NODE_NAME;
@@ -89,14 +90,25 @@ async function capture(plan, key) {
   const settings = await readJSON('/data/.livesync/settings.json');
   requireCondition(typeof settings.couchDB_PASSWORD === 'string' && settings.couchDB_PASSWORD.length > 0 &&
     typeof settings.passphrase === 'string' && settings.passphrase.length > 0);
+  let syncParameters;
+  if (plan.livesync.scopedLiveSync.layout === '1.0.58') {
+    syncParameters = await readSyncParameters(settings);
+    await fs.writeFile(`${roots.configuration}/livesync-sync-parameters.json`, JSON.stringify(syncParameters.parameters),
+      {flag: 'wx', mode: 0o600});
+  }
   const receipt = await stageWeeklyBackup({destination, roots, key, vault: plan.vault,
     transactionID: plan.transactionID, sourceCheck: check, emptyDirectoryProofs: proof.emptyDirectoryProofs});
   const result = await verifyArchive(`${destination}/.pending-${receipt.generation}/bundle.enc`, key, receipt);
   requireCondition(result.inventorySHA256 === receipt.inventorySHA256);
+  if (syncParameters) {
+    const verified = await readSyncParameters(settings);
+    requireCondition(verified.revision === syncParameters.revision);
+  }
   await check();
   return {transactionID: plan.transactionID, generation: receipt.generation,
     inventorySHA256: receipt.inventorySHA256, files: result.files, bytes: result.bytes,
-    authenticatedReadback: true, inventoryVerified: true, durablyPublished: true};
+    authenticatedReadback: true, inventoryVerified: true, durablyPublished: true,
+    ...(syncParameters ? {livesyncSyncParametersCaptured: true} : {})};
 }
 
 async function main() {
