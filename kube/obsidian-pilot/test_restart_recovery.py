@@ -155,6 +155,14 @@ class ScopedLiveSyncChartTests(unittest.TestCase):
         deployment = next(r for r in yaml.safe_load_all(live.stdout) if r["kind"] == "Deployment")["spec"]
         self.assertEqual(deployment["replicas"], 0)
         self.assertEqual(deployment["template"]["metadata"]["annotations"]["home-kube/weekly-backup"], "live")
+        live_pod = deployment["template"]["spec"]
+        scratch = {"name": "cortex-scratch", "emptyDir": {"medium": "Memory", "sizeLimit": "128Mi"}}
+        self.assertIn(scratch, live_pod["volumes"])
+        apps = {container["name"]: container for container in live_pod["containers"]}
+        mount = {"name": "cortex-scratch", "mountPath": "/tmp"}
+        self.assertIn(mount, apps["cortex"]["volumeMounts"])
+        self.assertNotIn(mount, apps["livesync"]["volumeMounts"])
+        self.assertTrue(apps["cortex"]["securityContext"]["readOnlyRootFilesystem"])
 
 
 if __name__ == "__main__":
