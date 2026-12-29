@@ -27,6 +27,13 @@ grant, crash capture and its key are outside this workflow.
    plus the deployment/storage configuration, pilot Cortex bearer and per-LUN CHAP
    credentials. Pilot CouchDB credentials and E2EE material are in scoped
    LiveSync settings; no shared CouchDB administrator material is fetched.
+   For 1.0.58, also archive the database-local LiveSync sync parameters
+   with a scoped, read-only CouchDB request. A clone of ordinary CouchDB
+   revisions omits that document. Install the archived parameters on the
+   isolated clone before any LiveSync client connects; do not copy replication
+   checkpoints or log the document. A missing or changing document refuses
+   capture. Older captures without it need the original matching parameters
+   from a separately verified source before attempting a cloned-peer restore.
 4. The capture Pod authenticates and verifies the complete inventory before
    atomically placing the encrypted bundle in a private pending generation on
    the backup NFS volume. It authenticates the published pending path again
