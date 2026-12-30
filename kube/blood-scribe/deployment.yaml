@@ -1,0 +1,133 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blood-scribe
+  namespace: blood-scribe
+  labels:
+    app: blood-scribe
+    app.kubernetes.io/part-of: blood-scribe
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: blood-scribe
+  template:
+    metadata:
+      labels:
+        app: blood-scribe
+        app.kubernetes.io/part-of: blood-scribe
+    spec:
+      imagePullSecrets:
+        - name: ghcr-blood-scribe
+      initContainers:
+        - name: fetch-models
+          image: curlimages/curl:8.11.1
+          command:
+            - /bin/sh
+            - -euxc
+            - |
+              MODEL_FILE=/models/en-es-it-pt.tzf.gz
+              VAD_FILE=/models/silero_vad.onnx.gz
+              MODEL_SHA=7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20
+              VAD_SHA=4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13
+              if [ ! -f "$MODEL_FILE" ]; then
+                curl -fsSL "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/en-es-it-pt.tzf.gz" -o "$MODEL_FILE"
+              fi
+              echo "$MODEL_SHA  $MODEL_FILE" | sha256sum -c -
+              if [ ! -f "$VAD_FILE" ]; then
+                curl -fsSL "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/silero_vad.onnx.gz" -o "$VAD_FILE"
+              fi
+              echo "$VAD_SHA  $VAD_FILE" | sha256sum -c -
+              chmod 0644 "$MODEL_FILE" "$VAD_FILE"
+          volumeMounts:
+            - name: models
+              mountPath: /models
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: blood-scribe
+          image: ghcr.io/bpafoshizle/blood-scribe:latest
+          imagePullPolicy: Always
+          ports:
+            - name: ingest
+              containerPort: 7474
+          env:
+            - name: BLOOD_SCRIBE_BIND
+              value: "0.0.0.0:7474"
+            - name: STT_BACKEND
+              value: "blood_stt"
+            - name: BLOOD_STT_MODEL
+              value: "/models/en-es-it-pt.tzf.gz"
+            - name: BLOOD_STT_VAD
+              value: "/models/silero_vad.onnx.gz"
+            - name: BLOOD_STT_LANGUAGE
+              value: "en"
+            - name: BLOOD_STT_THREADS
+              value: "4"
+            - name: BLOOD_SCRIBE_STT_WORKERS
+              value: "1"
+            - name: BLOOD_SCRIBE_SILENCE_MS
+              value: "650"
+            - name: BLOOD_SCRIBE_MIN_UTTERANCE_MS
+              value: "300"
+            - name: BLOOD_SCRIBE_MIN_RMS
+              value: "150"
+            - name: BLOOD_SCRIBE_MAX_UTTERANCE_MS
+              value: "25000"
+          envFrom:
+            - secretRef:
+                name: blood-scribe-env
+          volumeMounts:
+            - name: models
+              mountPath: /models
+              readOnly: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "4"
+              memory: 512Mi
+          startupProbe:
+            tcpSocket:
+              port: ingest
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            tcpSocket:
+              port: ingest
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: ingest
+            periodSeconds: 30
+            timeoutSeconds: 3
+            failureThreshold: 3
+      volumes:
+        - name: models
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: blood-scribe
+  namespace: blood-scribe
+  labels:
+    app: blood-scribe
+    app.kubernetes.io/part-of: blood-scribe
+spec:
+  type: ClusterIP
+  selector:
+    app: blood-scribe
+  ports:
+    - name: ingest
+      port: 7474
+      targetPort: ingest
+      protocol: TCP
