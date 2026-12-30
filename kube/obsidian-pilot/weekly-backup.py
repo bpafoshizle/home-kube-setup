@@ -112,10 +112,18 @@ class WeeklyBackup:
         self.name = config["deployment"]
         self.vault = config["vault"]
         self.scope = config.get("scope", "synthetic")
+        self.cortex_read_only = config.get("cortexReadOnly", True)
         # The historical pilot is excluded before any API or SSH access.
-        demand(re.fullmatch(r"obsidian-weekly-[a-z0-9-]+", self.namespace) and
-               self.name == self.vault == self.namespace and config["keySecret"] != "recovery-capture-key" and
-               self.scope in ("synthetic", "live"))
+        legacy_name = (self.namespace == self.vault and
+                       re.fullmatch(r"obsidian-weekly-[a-z0-9-]+", self.namespace))
+        live_name = (self.scope == "live" and self.namespace != "obsidian-pilot" and
+                     not self.namespace.startswith("obsidian-weekly-") and
+                     re.fullmatch(r"obsidian-[a-z0-9]+(?:-[a-z0-9]+)*", self.namespace) and
+                     self.vault in (self.namespace, "obsidian-weekly-" + self.namespace[len("obsidian-"):]))
+        demand((legacy_name or live_name) and self.name == self.namespace and
+               config["keySecret"] != "recovery-capture-key" and
+               self.scope in ("synthetic", "live") and type(self.cortex_read_only) is bool and
+               (self.cortex_read_only or self.scope == "live"))
         self.workers = config["workers"]
         self.node = config["node"]
         keep = config.get("keep", 2)
@@ -354,7 +362,10 @@ class WeeklyBackup:
         demand(set(containers) == APPS and containers["livesync"]["image"] ==
                (SCOPED_BLOCK if "sync" in self.block else SCOPED_NFS))
         auth = {e["name"]: e for e in containers["cortex"]["env"]}
-        demand(auth["READONLY_MODE"]["value"] == "true")
+        cortex_vault = [mount for mount in containers["cortex"]["volumeMounts"] if mount["mountPath"] == "/vault"]
+        demand(len(cortex_vault) == 1 and cortex_vault[0]["name"] == "vault" and
+               cortex_vault[0].get("readOnly", False) == self.cortex_read_only and
+               auth["READONLY_MODE"]["value"] == json.dumps(self.cortex_read_only))
         self.auth_secret = auth["MCP_AUTH_TOKEN"]["valueFrom"]["secretKeyRef"]["name"]
         demand(auth["MCP_AUTH_TOKEN"]["valueFrom"]["secretKeyRef"]["key"] == "token")
         demand(containers["livesync"]["command"] ==
@@ -368,7 +379,7 @@ class WeeklyBackup:
             demand(self.mounts["sync"].get("subPath") == "state")
         self.recovery_configuration = {
             "images": {name: c["image"] for name, c in containers.items()},
-            "origin": auth["PUBLIC_URL"]["value"], "cortexReadOnly": True, "ownerNode": self.node,
+            "origin": auth["PUBLIC_URL"]["value"], "cortexReadOnly": self.cortex_read_only, "ownerNode": self.node,
             "subPaths": {role: self.mounts[role].get("subPath") for role in ("vault", "sync")},
             "cortexAuthSecret": self.auth_secret,
         }
@@ -580,21 +591,26 @@ class WeeklyBackup:
                    {"PILOT_GUARD_CHILD_STARTED", "PILOT_GUARD_CAPACITY_WARNING"})
         # The token stays inside the Cortex process environment. Check its real
         # local protocol endpoint before permitting access through the Service.
-        script = (HERE / "mcp-client.mjs").read_text() + """
+        script = (HERE / "mcp-client.mjs").read_text() + "\nconst readOnly = " + json.dumps(self.cortex_read_only) + ";\n" + """
         const client = await connectMcp('http://127.0.0.1:8000/mcp', process.env.MCP_AUTH_TOKEN);
         try {
           const names = new Set((await client.tools()).map(tool => tool.name));
-          if (!['vault_list_notes', 'vault_read_note', 'vault_search'].every(name => names.has(name)) ||
-              ['vault_write_note', 'vault_patch_note', 'vault_update_properties', 'vault_delete_note',
-               'vault_move_note', 'vault_create_task', 'vault_update_task'].some(name => names.has(name))) {
+          const reads = ['vault_list_notes', 'vault_read_note', 'vault_search'];
+          const writes = ['vault_write_note', 'vault_patch_note'];
+          const mutations = [...writes, 'vault_update_properties', 'vault_delete_note',
+            'vault_move_note', 'vault_create_task', 'vault_update_task'];
+          const modeMatches = readOnly
+            ? !mutations.some(name => names.has(name))
+            : writes.every(name => names.has(name));
+          if (!reads.every(name => names.has(name)) || !modeMatches) {
             throw new Error('WEEKLY_RESUME_REFUSED');
           }
         } finally { await client.close(); }
-        console.log(JSON.stringify({podUID: process.env.POD_UID, authenticatedReadOnlyMcp: true}));
+        console.log(JSON.stringify({podUID: process.env.POD_UID, authenticatedMcp: true, cortexReadOnly: readOnly}));
         """
         result = json.loads(command(self.kube + ["-n", self.namespace, "exec", "-i", name, "-c", "cortex",
                                                 "--", "node", "--input-type=module"], script))
-        demand(result == {"podUID": uid(pod), "authenticatedReadOnlyMcp": True})
+        demand(result == {"podUID": uid(pod), "authenticatedMcp": True, "cortexReadOnly": self.cortex_read_only})
         return {**result, "blockDevices": proof["blockDevices"]}
 
     def service_ready(self, pod_uid):

@@ -1,9 +1,51 @@
 # Disposable Obsidian pilot
 
-Implementation in progress; **not an accepted pilot or live-vault cutover**.
+## Live `llm-wiki`
+
+See the [execution map](https://github.com/bpafoshizle/home-kube-setup/issues/67)
+and [live rollout](https://github.com/bpafoshizle/home-kube-setup/issues/111).
+Cortex is the authenticated MCP interface that lets agents search, read and edit
+the server's copy of the Obsidian vault. LiveSync carries changes between that
+copy and Obsidian on Mac and iPhone. Cortex does not replace LiveSync or run
+scheduled agent jobs. [Backups](WEEKLY_BACKUP.md) run daily at 04:00 UTC and
+keep the last seven verified generations. The live NAS folders are
+`obsidian-llm-wiki-vault` and `obsidian-llm-wiki-backups`.
+
+### Connect another OpenCode installation
+
+The machine running OpenCode must be able to reach the private endpoint over
+Tailscale. Merge this into its global `~/.config/opencode/opencode.jsonc` for all
+projects, or into a project's `opencode.jsonc` for just that project:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "llm_wiki_cortex": {
+        "type": "remote",
+        "url": "https://obsidian-llm-wiki.tail55ae3f.ts.net/mcp",
+        "oauth": false,
+        "protocol": "legacy",
+        "headers": {
+          "Authorization": "Bearer {file:/absolute/path/to/cortex-token.txt}"
+        }
+      }
+    }
+  }
+}
+```
+
+Replace the file path with an owner-readable-only file containing the private
+Cortex bearer token. Share the config separately from the token. Run
+`opencode mcp list` to confirm the connection. This is a write-capable
+credential; only give it to an agent you trust to edit the vault.
+
+## Original pilot (historical)
+
 The [implementation ticket](https://github.com/bpafoshizle/home-kube-setup/issues/72)
-and its linked approved contracts control. No existing human database, settings,
-credentials or vault may be reused or changed.
+records the original pilot. Its stopped state and recovery material are separate
+from the live rollout.
 
 **New session:** start with [the saved handoff](HANDOFF.md) and the execution map's
 current checkpoint. The [2026-11-14 continuation review](CONTINUATION_REVIEW_2026-11-14.md)
