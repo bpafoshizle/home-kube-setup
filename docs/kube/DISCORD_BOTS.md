@@ -32,13 +32,15 @@ Slash commands auto-sync to every guild each bot belongs to on startup (and on `
 - `/skills` — lists loaded Agent Skills and availability
 - `/memory list` / `/memory forget` — inspect or delete saved memories
 - `/ask` — slash-command prompt to the agent
+- `/record start` / `/record stop` / `/record status` — opt-in DAVE E2EE voice transcription (enabled on `fwm-bot`; posts a visible recording consent notice, streams per-speaker Opus frames to `blood-scribe.blood-scribe.svc.cluster.local:7474`, attaches Obsidian-ready Markdown, and persists to `voice_transcripts` in PostgreSQL)
 
 ## Secrets & Manifests
 
 Manifests live in [`kube/discord-bots/`](../../kube/discord-bots/):
 
 - `egroup-deployment.yaml` / `fwm-deployment.yaml`
-- `secrets-template.yaml` (creates `discord-harness-env` with `DISCORD_TOKEN`, `DATABASE_URL`, `OLLAMA_API_KEY`, `XAI_API_KEY`; `DISCORD_GUILD_ID` is optional)
+- `secrets-template.yaml` (creates `discord-harness-env` with `DISCORD_TOKEN`, `DATABASE_URL`, `OLLAMA_API_KEY`, `XAI_API_KEY`, plus optional `VOICE_AUTH_TOKEN` when `VOICE_ENABLED=true`; `DISCORD_GUILD_ID` is optional)
+- Voice transcription engine manifests: [`kube/blood-scribe/`](../blood-scribe/) (`blood-scribe` namespace, `blood-scribe-env` secret carrying `BLOOD_SCRIBE_AUTH_TOKEN`, `ghcr-blood-scribe` pull secret)
 - Image pull secrets: `egroup-bot/ghcr-egroup-bot` and `fwm-bot/ghcr-fwm-bot`
 
 ## Operations

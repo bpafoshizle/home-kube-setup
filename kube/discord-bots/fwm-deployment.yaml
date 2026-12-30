@@ -50,6 +50,14 @@ spec:
               value: "grok-4.7"
             - name: HEALTH_PORT
               value: "8080"
+            - name: VOICE_ENABLED
+              value: "true"
+            - name: VOICE_INGEST_URL
+              value: "tcp://blood-scribe.blood-scribe.svc.cluster.local:7474"
+            - name: VOICE_EMPTY_GRACE_SECONDS
+              value: "15"
+            - name: VOICE_MAX_SESSION_MINUTES
+              value: "240"
           envFrom:
             - secretRef:
                 name: discord-harness-env
