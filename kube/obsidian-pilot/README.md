@@ -7,7 +7,9 @@ and [live rollout](https://github.com/bpafoshizle/home-kube-setup/issues/111).
 Cortex is the authenticated MCP interface that lets agents search, read and edit
 the server's copy of the Obsidian vault. LiveSync carries changes between that
 copy and Obsidian on Mac and iPhone. Cortex does not replace LiveSync or run
-scheduled agent jobs. [Weekly backups](WEEKLY_BACKUP.md) are separate.
+scheduled agent jobs. [Backups](WEEKLY_BACKUP.md) run daily at 04:00 UTC and
+keep the last seven verified generations. The live NAS folders are
+`obsidian-llm-wiki-vault` and `obsidian-llm-wiki-backups`.
 
 ### Connect another OpenCode installation
 
@@ -22,7 +24,7 @@ projects, or into a project's `opencode.jsonc` for just that project:
     "servers": {
       "llm_wiki_cortex": {
         "type": "remote",
-        "url": "https://obsidian-weekly-llm-wiki.tail55ae3f.ts.net/mcp",
+        "url": "https://obsidian-llm-wiki.tail55ae3f.ts.net/mcp",
         "oauth": false,
         "protocol": "legacy",
         "headers": {
