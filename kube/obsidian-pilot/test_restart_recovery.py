@@ -128,6 +128,7 @@ class ScopedLiveSyncChartTests(unittest.TestCase):
         self.assertEqual(deployment["template"]["metadata"]["annotations"]["home-kube/weekly-backup"], "synthetic")
         self.assertEqual(deployment["template"]["spec"]["schedulingGates"], [{"name": "home-kube/manual-owner-release"}])
         self.assertEqual(resources["Service"]["spec"]["selector"]["home-kube/access-approved"], "true")
+        self.assertNotEqual(self.render(*options, "--set", "cortex.readOnly=false", release=target).returncode, 0)
         self.assertNotEqual(self.render(*options, "--set", "weeklyBackupScope=live", release=target).returncode, 0)
 
     def test_latest_live_sync_renders_with_separate_ext4_identity_only(self):
@@ -163,6 +164,14 @@ class ScopedLiveSyncChartTests(unittest.TestCase):
         self.assertIn(mount, apps["cortex"]["volumeMounts"])
         self.assertNotIn(mount, apps["livesync"]["volumeMounts"])
         self.assertTrue(apps["cortex"]["securityContext"]["readOnlyRootFilesystem"])
+        write = self.render(*options, "--set", "weeklyBackupScope=live,cortex.readOnly=false",
+                            release=target, **values)
+        self.assertEqual(write.returncode, 0, write.stderr)
+        deployment = next(r for r in yaml.safe_load_all(write.stdout) if r["kind"] == "Deployment")["spec"]
+        cortex = next(c for c in deployment["template"]["spec"]["containers"] if c["name"] == "cortex")
+        self.assertIn({"name": "READONLY_MODE", "value": "false"}, cortex["env"])
+        self.assertFalse(next(m for m in cortex["volumeMounts"] if m["name"] == "vault")["readOnly"])
+        self.assertTrue(cortex["securityContext"]["readOnlyRootFilesystem"])
 
 
 if __name__ == "__main__":

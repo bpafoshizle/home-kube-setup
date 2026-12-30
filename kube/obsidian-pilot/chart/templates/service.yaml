@@ -29,11 +29,14 @@
 {{- if and $scoped (or .Values.recoveryProofConfigMap .Values.livesync.requiredState) }}
 {{- fail "scoped LiveSync cannot use historical recovery proof or requiredState paths" }}
 {{- end }}
-{{- if and .Values.weeklyBackupOptIn (not (and $scoped .Values.accessHold .Values.cortex.readOnly (eq .Release.Namespace $vault) (eq .Release.Name $vault) (regexMatch "^obsidian-weekly-[a-z0-9-]+$" $vault))) }}
-{{- fail "weekly backup opt-in requires a separate obsidian-weekly-* namespace/release/vault with scoped LiveSync, read-only Cortex and access hold" }}
+{{- if and .Values.weeklyBackupOptIn (not (and $scoped .Values.accessHold (eq .Release.Namespace $vault) (eq .Release.Name $vault) (regexMatch "^obsidian-weekly-[a-z0-9-]+$" $vault))) }}
+{{- fail "weekly backup opt-in requires a separate obsidian-weekly-* namespace/release/vault with scoped LiveSync and access hold" }}
 {{- end }}
 {{- if and .Values.weeklyBackupOptIn (not (or (eq .Values.weeklyBackupScope "synthetic") (and (eq .Values.weeklyBackupScope "live") $sqlite))) }}
 {{- fail "weekly backup scope must be synthetic or live with the dual-block layout" }}
+{{- end }}
+{{- if and .Values.weeklyBackupOptIn (not .Values.cortex.readOnly) (not $liveBackup) }}
+{{- fail "write-enabled Cortex requires explicit live weekly backup enrollment" }}
 {{- end }}
 {{- if and (not $scoped) (not .Values.livesync.requiredState) }}
 {{- fail "livesync.requiredState must contain the actual bootstrapped durable state paths" }}

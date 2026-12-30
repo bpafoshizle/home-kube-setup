@@ -1,9 +1,13 @@
 # Coordinated weekly clean backups
 
-The workflow is opt-in for separate scoped LiveSync and read-only Cortex owners.
+The workflow is opt-in for separate scoped LiveSync and Cortex owners.
 Synthetic deployments are the default. An explicitly approved live owner must use
 the dual-ext4 layout and set `weeklyBackupScope: live` in its chart and `scope`
 to `live` in its runner configuration. A mismatched scope refuses preflight.
+Cortex is read-only by default. A write-enabled live owner must set
+`cortex.readOnly: false` in the chart and `cortexReadOnly: false` in the runner.
+The runner checks both the serving process mode and vault mount, stops both apps
+before capture, and still mounts all backup sources read-only.
 The original `obsidian-pilot` at 0/0 is ineligible. The old exit-1 stops, proof,
 grant, crash capture and its key are outside this workflow.
 
@@ -46,7 +50,8 @@ grant, crash capture and its key are outside this workflow.
    The release policy requires the capture Pod's positive exit and verified
    staged receipt. After guards start both children, the runner verifies the
    same worker and actual block devices, zero restarts, Cortex readiness and
-   authenticated read-only MCP on localhost. It labels only the checked Pod
+    authenticated MCP and its configured read/write mode on localhost. It labels
+    only the checked Pod
    for access and verifies its exact ready Service endpoint. With two block
    claims, both guards wait for the runner to attest the actual device numbers
    from the expected serials and filesystems after mounting. Linux `/dev/sd*`
@@ -129,6 +134,7 @@ Private runner JSON fields:
 | `deploymentUID`, `node` | Reviewed Deployment UID and selected ARM64 node |
 | `workers` | Object mapping each Node name to a pinned SSH host or `user@host` |
 | `keySecret` | Dedicated weekly key Secret name in the synthetic namespace |
+| `cortexReadOnly` | Optional boolean (default `true`); `false` requires live scope and a matching chart |
 | `keep` | Optional integer 2–100 (default 2) |
 | `storage.vault`, `storage.destination` (`storage.sync` for 1.0.52) | Each contains `claim`, `claimUID`, `pvUID`, `source` (`server:/export`, from the bound PV, without a subPath) |
 | `storage.cortex` (`storage.sync` for 1.0.58) | `claim`, `claimUID`, `pvUID`, exact PV `iscsi` spec object, `serial`, `filesystemUUID` |
