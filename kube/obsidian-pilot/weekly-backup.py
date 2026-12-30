@@ -114,8 +114,14 @@ class WeeklyBackup:
         self.scope = config.get("scope", "synthetic")
         self.cortex_read_only = config.get("cortexReadOnly", True)
         # The historical pilot is excluded before any API or SSH access.
-        demand(re.fullmatch(r"obsidian-weekly-[a-z0-9-]+", self.namespace) and
-               self.name == self.vault == self.namespace and config["keySecret"] != "recovery-capture-key" and
+        legacy_name = (self.namespace == self.vault and
+                       re.fullmatch(r"obsidian-weekly-[a-z0-9-]+", self.namespace))
+        live_name = (self.scope == "live" and self.namespace != "obsidian-pilot" and
+                     not self.namespace.startswith("obsidian-weekly-") and
+                     re.fullmatch(r"obsidian-[a-z0-9]+(?:-[a-z0-9]+)*", self.namespace) and
+                     self.vault in (self.namespace, "obsidian-weekly-" + self.namespace[len("obsidian-"):]))
+        demand((legacy_name or live_name) and self.name == self.namespace and
+               config["keySecret"] != "recovery-capture-key" and
                self.scope in ("synthetic", "live") and type(self.cortex_read_only) is bool and
                (self.cortex_read_only or self.scope == "live"))
         self.workers = config["workers"]

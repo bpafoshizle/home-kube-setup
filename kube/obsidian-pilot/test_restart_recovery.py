@@ -173,6 +173,24 @@ class ScopedLiveSyncChartTests(unittest.TestCase):
         self.assertFalse(next(m for m in cortex["volumeMounts"] if m["name"] == "vault")["readOnly"])
         self.assertTrue(cortex["securityContext"]["readOnlyRootFilesystem"])
 
+    def test_live_name_can_preserve_its_existing_archive_identity(self):
+        target = "obsidian-llm-wiki"
+        options = ["-n", target, "--set", "weeklyBackupOptIn=true,weeklyBackupScope=live,accessHold=true",
+                   "--set", "vaultId=obsidian-weekly-llm-wiki"]
+        values = {"image": ("ghcr.io/vrtmrz/livesync-cli@sha256:"
+                            "485ebd05685a37084059cd4105e074fb5d9391fadc9f41ed99fe12bfb2e993cb"),
+                  "lunUUID": "sync-lun", "filesystemUUID": "sync-fs"}
+        result = self.render(*options, release=target, **values)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        configs = next(r for r in yaml.safe_load_all(result.stdout) if r["kind"] == "ConfigMap")["data"]
+        self.assertEqual(json.loads(configs["livesync.json"])["vault"], "obsidian-weekly-llm-wiki")
+        self.assertEqual(json.loads(configs["cortex.json"])["vault"], "obsidian-weekly-llm-wiki")
+        invalid = self.render(*options, "--set", "vaultId=obsidian-weekly-other", release=target, **values)
+        self.assertNotEqual(invalid.returncode, 0)
+        held = self.render(*options, "-n", "obsidian-pilot", "--set", "vaultId=obsidian-pilot",
+                           release="obsidian-pilot", **values)
+        self.assertNotEqual(held.returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

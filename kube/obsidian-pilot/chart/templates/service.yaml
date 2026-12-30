@@ -23,14 +23,18 @@
 {{- $sqlite := eq .Values.livesync.image $sqliteImage }}
 {{- $scoped := or $sqlite (eq .Values.livesync.image $scopedImage) }}
 {{- $liveBackup := and .Values.weeklyBackupOptIn (eq .Values.weeklyBackupScope "live") }}
+{{- $namespace := .Release.Namespace }}
+{{- $legacyBackupName := and (eq $namespace $vault) (regexMatch "^obsidian-weekly-[a-z0-9-]+$" $namespace) }}
+{{- $liveName := and $liveBackup (regexMatch "^obsidian-[a-z0-9]+(-[a-z0-9]+)*$" $namespace) (ne $namespace "obsidian-pilot") (not (hasPrefix "obsidian-weekly-" $namespace)) }}
+{{- $liveVaultId := or (eq $vault $namespace) (eq $vault (printf "obsidian-weekly-%s" (trimPrefix "obsidian-" $namespace))) }}
 {{- if not (or $scoped (eq .Values.livesync.image $legacyImage)) }}
 {{- fail "LiveSync image has no reviewed runtime state layout" }}
 {{- end }}
 {{- if and $scoped (or .Values.recoveryProofConfigMap .Values.livesync.requiredState) }}
 {{- fail "scoped LiveSync cannot use historical recovery proof or requiredState paths" }}
 {{- end }}
-{{- if and .Values.weeklyBackupOptIn (not (and $scoped .Values.accessHold (eq .Release.Namespace $vault) (eq .Release.Name $vault) (regexMatch "^obsidian-weekly-[a-z0-9-]+$" $vault))) }}
-{{- fail "weekly backup opt-in requires a separate obsidian-weekly-* namespace/release/vault with scoped LiveSync and access hold" }}
+{{- if and .Values.weeklyBackupOptIn (not (and $scoped .Values.accessHold (eq .Release.Name $namespace) (or $legacyBackupName (and $liveName $liveVaultId)))) }}
+{{- fail "backup opt-in requires a separate matching namespace and release, scoped LiveSync, access hold and the exact vault identity" }}
 {{- end }}
 {{- if and .Values.weeklyBackupOptIn (not (or (eq .Values.weeklyBackupScope "synthetic") (and (eq .Values.weeklyBackupScope "live") $sqlite))) }}
 {{- fail "weekly backup scope must be synthetic or live with the dual-block layout" }}

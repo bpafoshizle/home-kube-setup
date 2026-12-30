@@ -1,4 +1,4 @@
-# Coordinated weekly clean backups
+# Coordinated vault backups
 
 The workflow is opt-in for separate scoped LiveSync and Cortex owners.
 Synthetic deployments are the default. An explicitly approved live owner must use
@@ -8,6 +8,12 @@ Cortex is read-only by default. A write-enabled live owner must set
 `cortex.readOnly: false` in the chart and `cortexReadOnly: false` in the runner.
 The runner checks both the serving process mode and vault mount, stops both apps
 before capture, and still mounts all backup sources read-only.
+
+The timer controls cadence independently of the namespace and storage names.
+Live releases can use `obsidian-<vault>`. When moving an existing live release
+from `obsidian-weekly-<vault>`, keep that original ID in chart `vaultId` and
+runner `vault` so existing guards and encrypted generations retain their
+identity. Set runner `namespace` and `deployment` to the new release name.
 The original `obsidian-pilot` at 0/0 is ineligible. The old exit-1 stops, proof,
 grant, crash capture and its key are outside this workflow.
 
@@ -130,7 +136,8 @@ Private runner JSON fields:
 | Field | Required value |
 |---|---|
 | `context` | Explicit TLS-verified kubectl context |
-| `namespace`, `deployment`, `vault` | Same fresh `obsidian-weekly-*` name |
+| `namespace`, `deployment` | Same dedicated release name: `obsidian-weekly-*` (synthetic or existing live) or `obsidian-*` (live) |
+| `vault` | Same name by default, or the exact previous `obsidian-weekly-<vault>` identity for a renamed live release |
 | `deploymentUID`, `node` | Reviewed Deployment UID and selected ARM64 node |
 | `workers` | Object mapping each Node name to a pinned SSH host or `user@host` |
 | `keySecret` | Dedicated weekly key Secret name in the synthetic namespace |
