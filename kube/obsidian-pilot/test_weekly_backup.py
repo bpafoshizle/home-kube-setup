@@ -104,6 +104,29 @@ class StopEvidenceTests(unittest.TestCase):
 
 
 class BlockMaintenanceTests(unittest.TestCase):
+    def test_pod_worker_probe_checks_exact_exit_and_cleans_up_on_refusal(self):
+        backup = weekly.WeeklyBackup({
+            "namespace": "obsidian-weekly-fixture", "deployment": "obsidian-weekly-fixture",
+            "vault": "obsidian-weekly-fixture", "context": "in-cluster", "keySecret": "weekly-key",
+            "node": "worker", "workers": {"worker": "worker"},
+            "kubernetesProbeImage": "example.com/probe@sha256:" + "1" * 64,
+        })
+        created = {"metadata": {"uid": "new", "name": "probe"}, "spec": {"nodeName": "worker"}}
+        failed = {**created, "status": {"phase": "Failed", "containerStatuses": [
+            {"name": "check", "restartCount": 0, "state": {"terminated": {"exitCode": 1}}},
+        ]}}
+        with patch.object(backup, "create", return_value=created) as create, \
+             patch.object(backup, "get", return_value=failed), \
+             patch.object(backup, "clean_up_pod") as cleanup, patch.object(backup, "call") as call:
+            with self.assertRaises(RuntimeError):
+                backup.probe_pod("worker", {"node": "worker"}, "CODE")
+            cleanup.assert_called_once_with(created)
+            call.assert_not_called()
+        pod = create.call_args.args[2]
+        self.assertFalse(pod["automountServiceAccountToken"])
+        self.assertNotIn("volumes", pod)
+        self.assertEqual(pod["nodeName"], "worker")
+
     def test_api_defaulted_http1_readiness_probe_matches_template(self):
         name = "readinessProbe"
         template = {name: {"httpGet": {"path": "/healthz", "port": 8000}}}

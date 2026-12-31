@@ -15,6 +15,13 @@ rules:
     resources: [leases]
     resourceNames: [obsidian-llm-wiki-recovery-capture]
     verbs: [get]
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    resourceNames: [obsidian-llm-wiki-backup]
+    verbs: [get]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -29,14 +36,3 @@ subjects:
   - kind: ServiceAccount
     name: llm-wiki-curation
     namespace: obsidian-llm-wiki
----
-# A manually managed token for the host-based systemd service. Kubernetes fills
-# in data.token; only the dedicated observer's encrypted kubeconfig uses it.
-apiVersion: v1
-kind: Secret
-metadata:
-  name: llm-wiki-curation-backup-token
-  namespace: obsidian-llm-wiki
-  annotations:
-    kubernetes.io/service-account.name: llm-wiki-curation
-type: kubernetes.io/service-account-token

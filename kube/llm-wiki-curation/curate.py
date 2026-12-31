@@ -9,13 +9,13 @@ import os
 from pathlib import Path, PurePosixPath
 import posixpath
 import re
-import subprocess
+import ssl
 import sys
 import tempfile
 import unicodedata
-from urllib.error import URLError
-from urllib.parse import quote, unquote, urlsplit
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, unquote, urlencode, urlsplit
+from urllib.request import HTTPSHandler, HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from cryptography.fernet import Fernet, InvalidToken
 import yaml
@@ -648,50 +648,77 @@ def single_run(lock_path):
         yield
 
 
-def operator_command(args, code):
+def kube_get(service_account, path, *, allow_missing=False):
+    code = "BACKUP_STATUS_UNAVAILABLE"
     try:
-        return subprocess.run(args, capture_output=True, text=True, timeout=20, check=True).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
+        tls = ssl.create_default_context(cafile=service_account / "ca.crt")
+        token = (service_account / "token").read_text().strip()
+        opener = build_opener(ProxyHandler({}), NoRedirect(), HTTPSHandler(context=tls))
+        request = Request("https://kubernetes.default.svc" + path,
+                          headers={"Authorization": "Bearer " + token})
+        with opener.open(request, timeout=10) as response:
+            payload = response.read(MAX_RESPONSE + 1)
+            require(len(payload) <= MAX_RESPONSE, code)
+            return json.loads(payload)
+    except HTTPError as exc:
+        if allow_missing and exc.code == 404:
+            return None
+        raise Failure(code) from None
+    except (OSError, URLError, ValueError):
         raise Failure(code) from None
 
 
-def backup_idle(unit, kubeconfig):
-    status = operator_command(["systemctl", "show", "--property=LoadState,ActiveState",
-                               "--", unit], "BACKUP_STATUS_UNAVAILABLE")
-    fields = dict(line.split("=", 1) for line in status.splitlines())
-    require(fields.get("LoadState") == "loaded", "BACKUP_STATUS_UNAVAILABLE")
-    if fields.get("ActiveState") in ("active", "activating", "deactivating", "reloading"):
+def backup_idle(service_account, *, probe=False):
+    batch = "/apis/batch/v1/namespaces/obsidian-llm-wiki/"
+    backup = kube_get(service_account, batch + "cronjobs/obsidian-llm-wiki-backup")
+    if not probe:
+        require(backup["spec"].get("suspend") is False, "BACKUP_SCHEDULE_SUSPENDED")
+    if backup.get("status", {}).get("active"):
         raise Skip()
-    require(fields.get("ActiveState") == "inactive", "BACKUP_NOT_IDLE")
-    lease = operator_command(["kubectl", "--kubeconfig", str(kubeconfig), "--request-timeout=10s",
-                              "-n", "obsidian-llm-wiki", "get", "lease",
-                              "obsidian-llm-wiki-recovery-capture", "--ignore-not-found", "-o", "name"],
-                             "BACKUP_LEASE_UNAVAILABLE")
-    if lease:
+    selector = urlencode({"labelSelector": "home-kube/llm-wiki-backup=true"})
+    jobs = kube_get(service_account, batch + "jobs?" + selector)
+    require(not jobs.get("metadata", {}).get("continue"), "BACKUP_STATUS_UNAVAILABLE")
+    for job in jobs["items"]:
+        finished = any(condition["type"] in ("Complete", "Failed") and condition["status"] == "True"
+                       for condition in job.get("status", {}).get("conditions", []))
+        if not finished:
+            raise Skip()
+    lease = "/apis/coordination.k8s.io/v1/namespaces/obsidian-llm-wiki/leases/obsidian-llm-wiki-recovery-capture"
+    if kube_get(service_account, lease, allow_missing=True) is not None:
         raise Skip()
 
 
-def main():
+def journal_mount(path):
+    with open("/proc/self/mountinfo", encoding="utf-8") as mounts:
+        require(any(line.split(" - ", 1)[0].split()[4] == str(path)
+                    and line.split(" - ", 1)[1].split()[0] in ("nfs", "nfs4")
+                    for line in mounts), "JOURNAL_MOUNT_UNAVAILABLE")
+
+
+def main(probe=False):
     env = os.environ
-    if env.get("CURATION_ENABLED") != "yes":
+    if not probe and env.get("CURATION_ENABLED") != "yes":
         return 0
     cortex = None
     failures = set()
     try:
-        credentials = Path(env["CREDENTIALS_DIRECTORY"])
+        credentials = Path(env["CURATION_CREDENTIALS"])
         journal = Path(env["CURATION_JOURNAL"])
-        with single_run(env["CURATION_LOCK"]):
+        service_account = Path("/var/run/secrets/kubernetes.io/serviceaccount")
+        journal_mount(journal)
+        with single_run(journal / ".runner.lock"):
             def interlock():
-                if Path("/etc/llm-wiki-curation/paused").exists():
-                    raise Skip()
-                backup_idle(env["CURATION_BACKUP_UNIT"], credentials / "backup-kubeconfig")
+                backup_idle(service_account, probe=probe)
 
             interlock()
-            mount = operator_command(["findmnt", "-n", "-T", str(journal), "-o", "SOURCE,FSTYPE"],
-                                     "JOURNAL_MOUNT_UNAVAILABLE")
-            require(mount.split() in ([env["CURATION_JOURNAL_SOURCE"], "nfs4"],
-                                      [env["CURATION_JOURNAL_SOURCE"], "nfs"]),
-                    "JOURNAL_MOUNT_UNAVAILABLE")
+            journal_key = (credentials / "journal-key").read_bytes().strip()
+            if probe:
+                with tempfile.TemporaryDirectory(prefix=".synthetic-check-", dir=journal) as work:
+                    Journal(work, journal_key).save("fixture", {"data": "synthetic check"})
+                    require(Journal(work, journal_key).get("fixture") == {"data": "synthetic check"},
+                            "JOURNAL_READBACK")
+                print("Backup status, maintenance Lease, journal lock, and journal readback passed")
+                return 0
             token = (credentials / "cortex-token").read_text().strip()
             require(bool(token), "CORTEX_CREDENTIAL")
             cortex = Cortex(env["CORTEX_ENDPOINT"], token, env.get("CURATION_GUARD_QUALIFIED") == "yes")
@@ -700,10 +727,10 @@ def main():
             ollama_key = credentials / "ollama-token"
             ollama = Ollama(env["OLLAMA_ENDPOINT"], env["OLLAMA_MODEL"],
                             ollama_key.read_text().strip() if ollama_key.exists() else "", local)
-            failures = run(cortex, ollama, Journal(journal, (credentials / "journal-key").read_bytes().strip()),
-                           interlock)
+            failures = run(cortex, ollama, Journal(journal, journal_key), interlock)
     except Skip:
-        pass
+        if probe:
+            failures.add("PROBE_SKIPPED")
     except Failure as exc:
         failures.add(str(exc))
     except Exception:
@@ -720,4 +747,6 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    if sys.argv[1:] not in ([], ["--probe"]):
+        sys.exit("llm-wiki-curation: INVALID_ARGUMENTS")
+    sys.exit(main(sys.argv[1:] == ["--probe"]))
