@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly llm-wiki curation at 06:00 UTC
+
+[Timer]
+OnCalendar=*-*-* 06:00:00 UTC
+AccuracySec=1s
+Persistent=false
+Unit=llm-wiki-curation.service
+
+[Install]
+WantedBy=timers.target
