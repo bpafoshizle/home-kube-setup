@@ -1,0 +1,97 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: obsidian-llm-wiki-backup
+  namespace: obsidian-llm-wiki
+spec:
+  schedule: "0 4 * * *"
+  timeZone: Etc/UTC
+  suspend: true
+  concurrencyPolicy: Forbid
+  # Preserve catch-up after a cluster restart without replaying a backlog.
+  startingDeadlineSeconds: 86400
+  successfulJobsHistoryLimit: 7
+  failedJobsHistoryLimit: 7
+  jobTemplate:
+    metadata:
+      labels:
+        home-kube/llm-wiki-backup: "true"
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 2100
+      template:
+        spec:
+          serviceAccountName: vault-backup
+          automountServiceAccountToken: true
+          restartPolicy: Never
+          nodeSelector:
+            kubernetes.io/arch: arm64
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile: {type: RuntimeDefault}
+          initContainers:
+            - name: tools
+              image: docker.io/library/python@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  cp /kube-image/bin/kubectl /tools/kubectl
+                  cp /node-image/usr/local/bin/node /tools/node
+                  chmod 0555 /tools/kubectl /tools/node
+                  /tools/kubectl version --client >/dev/null
+                  /tools/node --version >/dev/null
+              securityContext: &restricted
+                allowPrivilegeEscalation: false
+                capabilities: {drop: [ALL]}
+                readOnlyRootFilesystem: true
+              volumeMounts:
+                - {name: kube-image, mountPath: /kube-image, readOnly: true}
+                - {name: node-image, mountPath: /node-image, readOnly: true}
+                - {name: tools, mountPath: /tools}
+          containers:
+            - name: backup
+              image: docker.io/library/python@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
+              command: [python3, /src/weekly-backup.py, --config, /site/runner.json]
+              env:
+                - {name: PATH, value: "/tools:/usr/local/bin:/usr/bin:/bin"}
+                - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+              securityContext: *restricted
+              resources:
+                requests: {cpu: 100m, memory: 64Mi}
+                limits: {cpu: "1", memory: 384Mi}
+              volumeMounts:
+                - {name: source, mountPath: /src, readOnly: true}
+                - {name: site, mountPath: /site, readOnly: true}
+                - {name: tools, mountPath: /tools, readOnly: true}
+                - {name: scratch, mountPath: /tmp}
+          volumes:
+            - name: source
+              configMap:
+                name: llm-wiki-backup-source
+                items:
+                  - {key: weekly-backup.py, path: weekly-backup.py}
+                  - {key: weekly-worker-probe.py, path: weekly-worker-probe.py}
+                  - {key: weekly-capture.mjs, path: weekly-capture.mjs}
+                  - {key: backup-archive.mjs, path: backup-archive.mjs}
+                  - {key: livesync-sync-parameters.mjs, path: livesync-sync-parameters.mjs}
+                  - {key: maintenance-release.mjs, path: maintenance-release.mjs}
+                  - {key: mcp-client.mjs, path: mcp-client.mjs}
+                  - {key: guard.mjs, path: chart/files/guard.mjs}
+            - name: site
+              configMap: {name: llm-wiki-backup-site}
+            - name: tools
+              emptyDir: {sizeLimit: 230Mi}
+            - name: scratch
+              emptyDir: {medium: Memory, sizeLimit: 64Mi}
+            - name: kube-image
+              image:
+                reference: registry.k8s.io/kubectl@sha256:7e9c684fa950b451d3e0a1a70f58ed5896873280819abdf83987bddbac65e9c5
+                pullPolicy: IfNotPresent
+            - name: node-image
+              image:
+                reference: docker.io/library/node@sha256:7711aab0bb9feb387d3485569ee37afd3be7f3570d4d861566dded8a5a75b574
+                pullPolicy: IfNotPresent

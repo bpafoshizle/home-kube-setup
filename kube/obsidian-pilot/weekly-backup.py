@@ -128,7 +128,13 @@ class WeeklyBackup:
         self.node = config["node"]
         keep = config.get("keep", 2)
         demand(self.node in self.workers and type(keep) is int and 2 <= keep <= 100)
-        self.kube = ["kubectl", "--context=" + config["context"], "--request-timeout=15s"]
+        self.probe_image = config.get("kubernetesProbeImage")
+        self.kube = ["kubectl", "--request-timeout=15s"]
+        if self.probe_image:
+            demand(config["context"] == "in-cluster" and re.fullmatch(
+                r"[a-z0-9./-]+@sha256:[0-9a-f]{64}", self.probe_image))
+        else:
+            self.kube.append("--context=" + config["context"])
         self.tx = "weekly-" + uuid.uuid4().hex
         self.lease_name = self.name + "-recovery-capture"
         self.stage = "preflight"
@@ -260,9 +266,12 @@ class WeeklyBackup:
                               for role, block in self.block.items()},
                     "nfs": [source for role, source in self.nfs.items() if role != "destination"],
                     "sourcePVs": [self.initial_bindings[role][1]["metadata"]["name"] for role in SOURCES]}
-            remote = "sudo -n python3 - " + shlex.quote(json.dumps(plan))
-            report = json.loads(command(["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-                                         "-o", "ConnectTimeout=8", host, remote], code, 25))
+            if self.probe_image:
+                report = self.probe_pod(name, plan, code)
+            else:
+                remote = "sudo -n python3 - " + shlex.quote(json.dumps(plan))
+                report = json.loads(command(["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+                                              "-o", "ConnectTimeout=8", host, remote], code, 25))
             demand(report["node"] == name and (report.get("owner") == expected_owner and
                    report.get("mountedDeviceVerified") is True if expected_owner else report.get("idle") is True))
             if expected_owner:
@@ -273,6 +282,35 @@ class WeeklyBackup:
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(self.workers)) as pool:
             return dict(pool.map(inspect, self.workers.items()))
+
+    def probe_pod(self, node, plan, code):
+        pod_name = f"vault-probe-{uuid.uuid4().hex}"
+        probe = self.create("Pod", pod_name, {
+            "nodeName": node, "restartPolicy": "Never", "hostPID": True,
+            "activeDeadlineSeconds": 50, "automountServiceAccountToken": False,
+            "containers": [{
+                "name": "check", "image": self.probe_image,
+                "securityContext": {"privileged": True, "readOnlyRootFilesystem": True},
+                "command": ["/usr/bin/nsenter", "--target", "1", "--mount", "--uts", "--net",
+                            "--pid", "--root", "--wd", "--", "/usr/bin/python3", "-B", "-c",
+                            code, json.dumps(plan)],
+                "resources": {"requests": {"cpu": "50m", "memory": "32Mi"},
+                              "limits": {"cpu": "500m", "memory": "128Mi"}},
+            }],
+        })
+        try:
+            def finished(value):
+                demand(uid(value) == uid(probe) and value["spec"]["nodeName"] == node
+                       and not value["metadata"].get("deletionTimestamp"))
+                return value.get("status", {}).get("phase") in ("Succeeded", "Failed")
+
+            final = wait(lambda: self.get("pod", pod_name), finished, 65)
+            status = statuses(final)["check"]
+            demand(final["status"]["phase"] == "Succeeded" and status["restartCount"] == 0
+                   and status["state"]["terminated"]["exitCode"] == 0)
+            return json.loads(self.call("logs", pod_name, "-c", "check"))
+        finally:
+            self.clean_up_pod(probe)
 
     def read_lease(self):
         lease = self.get("lease", self.lease_name)
@@ -749,12 +787,18 @@ class WeeklyBackup:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, type=Path)
+    parser.add_argument("--preflight", action="store_true")
     args = parser.parse_args()
     backup = None
     try:
         config = json.loads(args.config.read_text())
         backup = WeeklyBackup(config)
-        backup.run()
+        if args.preflight:
+            owner = backup.preflight()
+            demand(backup.service_ready(uid(owner)))
+            backup.event(result="preflight-passed")
+        else:
+            backup.run()
     except Exception:
         if backup is not None:
             backup.event(result="refused; inspect the exact transaction before any retry")

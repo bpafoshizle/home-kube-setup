@@ -1,0 +1,86 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: llm-wiki-curation-settings
+  namespace: obsidian-llm-wiki
+data:
+  CURATION_ENABLED: "no"
+  CURATION_GUARD_QUALIFIED: "no"
+  CURATION_JOURNAL: /journal
+  CURATION_CREDENTIALS: /credentials
+  CORTEX_ENDPOINT: https://configure-before-enabling.invalid/mcp
+  OLLAMA_ENDPOINT: https://ollama.com
+  OLLAMA_MODEL: glm-5.4
+  OLLAMA_LOCAL: "no"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: llm-wiki-curation
+  namespace: obsidian-llm-wiki
+spec:
+  schedule: "0 6 * * *"
+  timeZone: Etc/UTC
+  suspend: true
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 1500
+      template:
+        spec:
+          serviceAccountName: llm-wiki-curation
+          automountServiceAccountToken: true
+          restartPolicy: Never
+          nodeSelector:
+            kubernetes.io/arch: arm64
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 996
+            runAsGroup: 998
+            fsGroup: 998
+            seccompProfile: {type: RuntimeDefault}
+          initContainers:
+            - name: dependencies
+              image: docker.io/library/python@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
+              command: [python3, -m, pip, -q, install, --disable-pip-version-check, --no-cache-dir, --no-deps, --only-binary=:all:, --require-hashes, --target=/deps, -r, /src/requirements-arm64.txt]
+              securityContext: &restricted
+                allowPrivilegeEscalation: false
+                capabilities: {drop: [ALL]}
+                readOnlyRootFilesystem: true
+              volumeMounts:
+                - {name: source, mountPath: /src, readOnly: true}
+                - {name: dependencies, mountPath: /deps}
+                - {name: scratch, mountPath: /tmp}
+          containers:
+            - name: curation
+              image: docker.io/library/python@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
+              command: [python3, /src/curate.py]
+              envFrom:
+                - configMapRef: {name: llm-wiki-curation-settings}
+              env:
+                - {name: PYTHONPATH, value: /deps}
+                - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+              securityContext: *restricted
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
+                limits: {cpu: "1", memory: 384Mi}
+              volumeMounts:
+                - {name: source, mountPath: /src, readOnly: true}
+                - {name: dependencies, mountPath: /deps, readOnly: true}
+                - {name: journal, mountPath: /journal}
+                - {name: credentials, mountPath: /credentials, readOnly: true}
+          volumes:
+            - name: source
+              configMap: {name: llm-wiki-curation-source}
+            - name: dependencies
+              emptyDir: {sizeLimit: 80Mi}
+            - name: scratch
+              emptyDir: {sizeLimit: 80Mi}
+            - name: journal
+              persistentVolumeClaim: {claimName: llm-wiki-curation-journal}
+            - name: credentials
+              secret: {secretName: llm-wiki-curation-credentials}

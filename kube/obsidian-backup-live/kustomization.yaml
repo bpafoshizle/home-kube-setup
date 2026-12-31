@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../obsidian-pilot
+patches:
+  - target:
+      kind: CronJob
+      name: obsidian-llm-wiki-backup
+    patch: |-
+      - op: replace
+        path: /spec/suspend
+        value: false

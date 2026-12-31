@@ -118,6 +118,36 @@ independent key copy through the reviewed escrow process. No key values go in
 the runner configuration, logs, command arguments or issue tracker. The
 capture worker must not swap the private RAM configuration workspace.
 
+## Kubernetes schedule for `llm-wiki`
+
+`kubectl apply -k kube/obsidian-pilot` installs the native 04:00 UTC `CronJob`
+in `obsidian-llm-wiki`, suspended by default. Use `ConfigMap/llm-wiki-backup-site`
+with the reviewed `runner.json` pins described below, `context: in-cluster`,
+and `kubernetesProbeImage` set to the pinned ARM64 Python image used by the
+CronJob. `workers` keys and values are exact node names. Keep the existing
+`vault-backup` ServiceAccount and scoped bindings. The runtime is a Pod and
+uses Kubernetes-projected identity; it needs no host kubeconfig or SSH key.
+
+Worker checks run in short-lived, pinned privileged Pods with host PID access
+to perform the same read-only device, mount, and session attestation. They
+use no API token or persistent mounts. This is trusted cluster maintenance;
+do not grant its ServiceAccount or Pod creation permission to vault clients.
+The selected application storage owner, exact-exit checks, recovery capture,
+seven-generation live retention and fail-closed maintenance Lease are
+unchanged.
+
+Qualify `weekly-backup.py --preflight` in a one-off Job from this template.
+It performs the existing read-only live preflight and fresh worker checks;
+it cannot start a capture or scale the vault down. Before enabling regular
+Jobs, verify the legacy host service is idle, disable the old timer and verify
+it cannot start another run. Then apply `kubectl apply -k kube/obsidian-backup-live`,
+the overlay that keeps the qualified Kubernetes schedule active. Verify the first scheduled Job through encrypted
+publication and exact owner resume. If it fails after acquiring the Lease,
+use the existing maintenance recovery process; do not re-enable the old
+timer or start another Job while that transaction is unresolved.
+
+### Configuration for the legacy host runner
+
 On an always-on maintenance runner, use the reviewed checkout with Node,
 Python 3.9+, kubectl with a named TLS-verified context, and pinned SSH host keys.
 List **all Kubernetes nodes**, with addresses/SSH aliases providing the

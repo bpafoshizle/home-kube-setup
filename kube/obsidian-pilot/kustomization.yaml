@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: obsidian-llm-wiki
+resources:
+  - kubernetes-backup.yaml
+configMapGenerator:
+  - name: llm-wiki-backup-source
+    files:
+      - weekly-backup.py
+      - weekly-worker-probe.py
+      - weekly-capture.mjs
+      - backup-archive.mjs
+      - livesync-sync-parameters.mjs
+      - maintenance-release.mjs
+      - mcp-client.mjs
+      - chart/files/guard.mjs

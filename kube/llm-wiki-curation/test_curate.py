@@ -279,14 +279,14 @@ class NightlyTest(unittest.TestCase):
                 self.fail("a concurrent runner acquired the lock")
         with curate.single_run(lock_path):
             pass
-        with patch.object(curate, "operator_command", return_value="LoadState=loaded\nActiveState=active") as command:
-            with self.assertRaises(curate.Skip):
-                self.run_once(lambda: curate.backup_idle("backup.service", "test"))
-            self.assertEqual(command.call_count, 1)
-        idle = "LoadState=loaded\nActiveState=inactive"
-        with patch.object(curate, "operator_command", side_effect=[idle, "lease/still-held"]):
-            with self.assertRaises(curate.Skip):
-                self.run_once(lambda: curate.backup_idle("backup.service", "test"))
+        enabled = {"spec": {"suspend": False}}
+        for results in (
+            [{**enabled, "status": {"active": [{"name": "backup"}]}}],
+            [enabled, {"items": [{"status": {}}]}],
+            [enabled, {"items": []}, {"kind": "Lease"}],
+        ):
+            with patch.object(curate, "kube_get", side_effect=results), self.assertRaises(curate.Skip):
+                self.run_once(lambda: curate.backup_idle("service-account"))
         self.assertEqual(self.synthetic.writes, [])
         self.assertEqual(self.synthetic.requests, [])
 
