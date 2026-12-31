@@ -17,6 +17,7 @@ from urllib.error import URLError
 from urllib.parse import quote, unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from cryptography.fernet import Fernet, InvalidToken
 import yaml
 
 
@@ -520,20 +521,28 @@ def plan(cortex, proposals, contexts, source, source_path, paths, when, actor, r
 
 class Journal:
     """One pinned writer; fsync before publication and before acknowledging a step."""
-    def __init__(self, directory):
+    def __init__(self, directory, key):
         self.directory = Path(directory)
+        self.cipher = Fernet(key)
 
     def get(self, key):
         try:
-            return json.loads((self.directory / key).read_text(encoding="utf-8"))
+            data = self.cipher.decrypt((self.directory / key).read_bytes())
+            record = json.loads(data)
+            require(record["name"] == key, "INVALID_JOURNAL")
+            return record["record"]
         except FileNotFoundError:
             return {}
+        except (InvalidToken, ValueError, KeyError, TypeError):
+            raise Failure("INVALID_JOURNAL") from None
 
     def save(self, key, data):
+        record = json.dumps({"name": key, "record": data}).encode("utf-8")
+        encrypted = self.cipher.encrypt(record)
         fd, temporary = tempfile.mkstemp(prefix=".pending-", dir=self.directory)
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as file:
-                json.dump(data, file)
+            with os.fdopen(fd, "wb") as file:
+                file.write(encrypted)
                 file.flush()
                 os.fsync(file.fileno())
             os.replace(temporary, self.directory / key)
@@ -691,7 +700,8 @@ def main():
             ollama_key = credentials / "ollama-token"
             ollama = Ollama(env["OLLAMA_ENDPOINT"], env["OLLAMA_MODEL"],
                             ollama_key.read_text().strip() if ollama_key.exists() else "", local)
-            failures = run(cortex, ollama, Journal(journal), interlock)
+            failures = run(cortex, ollama, Journal(journal, (credentials / "journal-key").read_bytes().strip()),
+                           interlock)
     except Skip:
         pass
     except Failure as exc:
