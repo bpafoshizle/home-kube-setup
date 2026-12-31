@@ -29,3 +29,14 @@ subjects:
   - kind: ServiceAccount
     name: llm-wiki-curation
     namespace: obsidian-llm-wiki
+---
+# A manually managed token for the host-based systemd service. Kubernetes fills
+# in data.token; only the dedicated observer's encrypted kubeconfig uses it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: llm-wiki-curation-backup-token
+  namespace: obsidian-llm-wiki
+  annotations:
+    kubernetes.io/service-account.name: llm-wiki-curation
+type: kubernetes.io/service-account-token

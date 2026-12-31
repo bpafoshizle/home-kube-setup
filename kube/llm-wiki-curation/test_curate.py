@@ -9,6 +9,8 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 
+from cryptography.fernet import Fernet
+
 import curate
 
 
@@ -147,6 +149,7 @@ class NightlyTest(unittest.TestCase):
         self.directory = Path(work.name)
         self.journal_path = self.directory / "journal"
         self.journal_path.mkdir()
+        self.journal_key = Fernet.generate_key()
         self.synthetic = Synthetic(self.directory)
         server = ThreadingHTTPServer(("127.0.0.1", 0), self.synthetic.handler())
         self.addCleanup(server.server_close)
@@ -160,7 +163,7 @@ class NightlyTest(unittest.TestCase):
         try:
             cortex.connect()
             return curate.run(cortex, curate.Ollama(self.url, "glm-5.4", "", True),
-                              curate.Journal(self.journal_path), interlock, now=NOW)
+                              curate.Journal(self.journal_path, self.journal_key), interlock, now=NOW)
         finally:
             cortex.close()
 
@@ -211,6 +214,17 @@ class NightlyTest(unittest.TestCase):
         self.assertEqual(self.run_once(), {"EDIT_CONFLICT"})
         self.assertEqual(self.synthetic.read(HOURS), edited)
         self.assertEqual(self.synthetic.writes, [HOURS])
+
+    def test_journal_requires_the_encryption_key_and_rejects_swapped_records(self):
+        self.synthetic.after_commit = HOURS
+        self.assertEqual(self.run_once(), {"CORTEX_HTTP"})
+        pending, = self.journal_path.glob("pending-*")
+        self.assertNotIn(CAPTURE.encode(), pending.read_bytes())
+        with self.assertRaisesRegex(curate.Failure, "INVALID_JOURNAL"):
+            curate.Journal(self.journal_path, Fernet.generate_key()).get(pending.name)
+        (self.journal_path / "cursor").write_bytes(pending.read_bytes())
+        with self.assertRaisesRegex(curate.Failure, "INVALID_JOURNAL"):
+            self.run_once()
 
     def test_creation_has_provenance_and_root_metadata(self):
         self.synthetic.proposal = lambda request: {"items": [

@@ -13,6 +13,7 @@ EnvironmentFile=/etc/llm-wiki-curation/runner.conf
 LoadCredentialEncrypted=cortex-token:/etc/credstore.encrypted/llm-wiki-curation-cortex
 LoadCredentialEncrypted=backup-kubeconfig:/etc/credstore.encrypted/llm-wiki-curation-backup-kubeconfig
 LoadCredentialEncrypted=ollama-token:/etc/credstore.encrypted/llm-wiki-curation-ollama
+LoadCredentialEncrypted=journal-key:/etc/credstore.encrypted/llm-wiki-curation-journal-key
 RuntimeDirectory=llm-wiki-curation
 RuntimeDirectoryMode=0700
 ExecStart=/usr/bin/python3 -I /opt/llm-wiki-curation/curate.py
