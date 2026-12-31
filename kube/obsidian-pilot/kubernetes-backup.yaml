@@ -59,6 +59,7 @@ spec:
               env:
                 - {name: PATH, value: "/tools:/usr/local/bin:/usr/bin:/bin"}
                 - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+                - {name: KUBECONFIG, value: /src/backup-in-cluster.kubeconfig.yaml}
               securityContext: *restricted
               resources:
                 requests: {cpu: 100m, memory: 64Mi}
@@ -74,6 +75,7 @@ spec:
                 name: llm-wiki-backup-source
                 items:
                   - {key: weekly-backup.py, path: weekly-backup.py}
+                  - {key: backup-in-cluster.kubeconfig.yaml, path: backup-in-cluster.kubeconfig.yaml}
                   - {key: weekly-worker-probe.py, path: weekly-worker-probe.py}
                   - {key: weekly-capture.mjs, path: weekly-capture.mjs}
                   - {key: backup-archive.mjs, path: backup-archive.mjs}

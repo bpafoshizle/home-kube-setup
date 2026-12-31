@@ -123,8 +123,8 @@ capture worker must not swap the private RAM configuration workspace.
 `kubectl apply -k kube/obsidian-pilot` installs the native 04:00 UTC `CronJob`
 in `obsidian-llm-wiki`, suspended by default. Use `ConfigMap/llm-wiki-backup-site`
 with the reviewed `runner.json` pins described below, `context: in-cluster`,
-and `kubernetesProbeImage` set to the pinned ARM64 Python image used by the
-CronJob. `workers` keys and values are exact node names. Keep the existing
+and `kubernetesProbeImage` set to the pinned ARM64 LiveSync image already used
+by the capture worker. `workers` keys and values are exact node names. Keep the existing
 `vault-backup` ServiceAccount and scoped bindings. The runtime is a Pod and
 uses Kubernetes-projected identity; it needs no host kubeconfig or SSH key.
 

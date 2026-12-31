@@ -7,6 +7,7 @@ configMapGenerator:
   - name: llm-wiki-backup-source
     files:
       - weekly-backup.py
+      - backup-in-cluster.kubeconfig.yaml
       - weekly-worker-probe.py
       - weekly-capture.mjs
       - backup-archive.mjs
