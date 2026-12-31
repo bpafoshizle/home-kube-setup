@@ -290,7 +290,8 @@ class WeeklyBackup:
             "activeDeadlineSeconds": 50, "automountServiceAccountToken": False,
             "containers": [{
                 "name": "check", "image": self.probe_image,
-                "securityContext": {"privileged": True, "readOnlyRootFilesystem": True},
+                "imagePullPolicy": "IfNotPresent",
+                "securityContext": {"privileged": True, "runAsUser": 0, "readOnlyRootFilesystem": True},
                 "command": ["/usr/bin/nsenter", "--target", "1", "--mount", "--uts", "--net",
                             "--pid", "--root", "--wd", "--", "/usr/bin/python3", "-B", "-c",
                             code, json.dumps(plan)],
