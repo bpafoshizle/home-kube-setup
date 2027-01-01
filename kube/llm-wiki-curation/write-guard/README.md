@@ -32,7 +32,8 @@ After dropping a successful commit response, verification confirms the
 same bytes and revision and no duplicate write.
 
 Add `--ollama` and provide the Ollama API key through stdin from a credential
-store to feed the fixture with a GLM-5.4 proposal. Only hard-coded fictional
+store to feed the fixture with a GLM-5.4 proposal. Pass `--model <Ollama Cloud
+model ID>` to test another model explicitly. Only hard-coded fictional
 source text and an excerpt go to the configured Cloud provider; the key is
 not passed to Docker. The default run uses fixed fixture text and never calls
 Ollama.

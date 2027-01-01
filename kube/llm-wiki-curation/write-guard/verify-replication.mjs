@@ -18,7 +18,10 @@ const containers = [];
 const notePath = 'concepts/Synthetic Hours.md';
 const original = 'The fictional library opens at nine.\n';
 const human = 'The fictional library now opens at ten.\n';
-const curated = process.argv.includes('--ollama') ? modelFixture() :
+const modelOption = process.argv.indexOf('--model');
+const model = modelOption === -1 ? 'glm-5.4' : process.argv[modelOption + 1];
+assert(model && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/.test(model), 'Invalid fixture model');
+const curated = process.argv.includes('--ollama') ? modelFixture(model) :
   'A synthetic update preserves the ten o’clock opening.\n';
 const pending = 'A newer synthetic edit is already committed remotely.\n';
 const settings = {
@@ -29,7 +32,7 @@ const settings = {
   resolveConflictsByNewerFile: false, writeLogToTheFile: false,
 };
 
-function modelFixture() {
+function modelFixture(modelName) {
   const token = readFileSync(0, 'utf8').trim();
   if (!token) throw new Error('OLLAMA_FIXTURE_KEY_REQUIRED');
   // Exercise the same production adapter with hard-coded fictional content.
@@ -37,9 +40,10 @@ function modelFixture() {
   return execFileSync('python3', ['-c', `
 import sys
 from curate import Ollama
-source = "The fictional library now opens at ten. It closes at five on Saturdays."
-context = [("fixture", "Concept", "The fictional library formerly opened at nine.")]
-proposal = Ollama("https://ollama.com", "glm-5.4", sys.stdin.read().strip(), False).propose(source, context)
+source = "The fictional library moved its Saturday opening from nine to ten."
+context = [("fixture", "Concept",
+            "# Fictional library Saturday opening\\n\\nThe fictional library opens at nine on Saturdays.")]
+proposal = Ollama("https://ollama.com", sys.argv[1], sys.stdin.read().strip(), False).propose(source, context)
 for item in proposal["items"]:
     evidence = item["evidence"]
     if item["target"] == 0 and evidence in source and evidence.strip() and "\\n" not in evidence:
@@ -47,7 +51,7 @@ for item in proposal["items"]:
         break
 else:
     raise SystemExit("OLLAMA_SYNTHETIC_PROPOSAL_REFUSED")
-`], {input: token, encoding: 'utf8', timeout: 190_000,
+`, modelName], {input: token, encoding: 'utf8', timeout: 190_000,
     cwd: fileURLToPath(new URL('../', import.meta.url)),
     env: {...process.env, PYTHONDONTWRITEBYTECODE: '1'},
     stdio: ['pipe', 'pipe', 'pipe']});
