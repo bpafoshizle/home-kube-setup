@@ -1,0 +1,3 @@
+- name: set hostname for bletchley006
+  become: true
+  command: hostnamectl set-hostname bletchley006

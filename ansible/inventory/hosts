@@ -16,3 +16,7 @@ all:
                ansible_host: 192.168.0.82
             bletchley005:
                ansible_host: 192.168.0.80
+            bletchley006:
+               ansible_host: 192.168.0.79
+            bletchley007:
+               ansible_host: 192.168.0.78
