@@ -38,7 +38,7 @@ graph TD
 ## Infrastructure Stack
 
 - **Compute**: 5x Raspberry Pi 4 (4GB) + 2x Raspberry Pi 5 (8GB).
-- **OS**: Ubuntu Server LTS (24.04 LTS / 26.04 LTS).
+- **OS**: Ubuntu Server 26.04.1 LTS (arm64, kernel `7.0-raspi`, A/B `piboot-try`).
 - **Orchestration**: Kubernetes (kubeadm-based).
 - **Networking**:
   - **CNI**: Flannel.

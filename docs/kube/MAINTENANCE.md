@@ -9,6 +9,24 @@ As a prerequisite to running ansible automation against hosts in the cluster, we
 
 The [00-get-ssh-authorized-users.sh](../../deploy/00-get-ssh-authorized-users.sh) script can be run on each managed node to add the ssh keys for control nodes.
 
+### Wired-Only Networking & DHCP (`dhcp-identifier: mac`)
+On Ubuntu Server, `systemd-networkd` defaults to sending an RFC 4361 **DUID/IAID** (derived from `/etc/machine-id`) as its DHCPv4 Client-ID instead of the interface MAC address. Against OpenWrt `dnsmasq` static leases, this can cause ~2-minute DHCPv4 delays or missed static reservations after reboots.
+
+Configure `/etc/netplan/50-cloud-init.yaml` (mode `0600`) for wired `eth0` only with `dhcp-identifier: mac`, and disable cloud-init network regeneration via `/etc/cloud/cloud.cfg.d/99-disable-network-config.cfg` (`network: {config: disabled}`):
+```yaml
+network:
+  version: 2
+  ethernets:
+    eth0:
+      dhcp4: true
+      dhcp-identifier: mac
+      optional: true
+```
+To keep onboard Wi-Fi disabled permanently (avoiding dual-homed `wlan0` IPs on K8s nodes), append `dtoverlay=disable-wifi` under `[all]` in `/boot/firmware/config.txt`.
+
+> [!NOTE]
+> On **Ubuntu 26.04 LTS** fresh Raspberry Pi installs using the A/B `piboot-try` boot layout, the active kernel command line lives at `/boot/firmware/current/cmdline.txt` (and `/boot/firmware/new/cmdline.txt` when an untested kernel update is staged), not `/boot/firmware/cmdline.txt`. Append `cgroup_enable=cpuset cgroup_enable=memory cgroup_memory=1 swapaccount=1` there and verify `memory` appears in `/sys/fs/cgroup/cgroup.controllers`.
+
 ### Links and Tutorials Followed
 - [Primary Kube on Pis Article](https://opensource.com/article/20/6/kubernetes-raspberry-pi)
 - [Ubuntu's Guide to installing on RPi](https://ubuntu.com/tutorials/how-to-install-ubuntu-on-your-raspberry-pi#4-boot-ubuntu-server)

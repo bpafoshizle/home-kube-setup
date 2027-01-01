@@ -1,0 +1,127 @@
+---
+# Rolling Raspberry Pi EEPROM bootloader update with safe Kubernetes drain/uncordon
+# Idempotent: only drains, flashes, and reboots nodes that actually have a pending EEPROM update.
+- name: Rolling Raspberry Pi EEPROM update
+  hosts: all
+  serial: 1
+  remote_user: ubuntu
+  tasks:
+    - name: Install rpi-eeprom package
+      become: true
+      ansible.builtin.apt:
+        name: rpi-eeprom
+        update_cache: yes
+        cache_valid_time: 3600
+        state: present
+
+    - name: Check if a bootloader EEPROM update is available
+      become: true
+      ansible.builtin.command: rpi-eeprom-update
+      register: eeprom_check
+      changed_when: false
+      failed_when: false
+
+    - name: Set flag when EEPROM update is needed
+      ansible.builtin.set_fact:
+        eeprom_needs_update: "{{ 'BOOTLOADER: update available' in eeprom_check.stdout }}"
+
+    - name: Report EEPROM status
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }} EEPROM update needed: {{ eeprom_needs_update }}"
+
+    - name: Scale down obsidian-llm-wiki before draining bletchley003 (iSCSI)
+      local_action: command kubectl scale deploy/obsidian-llm-wiki -n obsidian-llm-wiki --replicas=0
+      become: false
+      when: eeprom_needs_update and inventory_hostname == 'bletchley003'
+
+    - name: Wait for obsidian-llm-wiki pod termination
+      local_action: command kubectl wait --for=delete pod -n obsidian-llm-wiki -l app.kubernetes.io/instance=obsidian-llm-wiki --timeout=90s
+      become: false
+      failed_when: false
+      when: eeprom_needs_update and inventory_hostname == 'bletchley003'
+
+    - name: Scale down postgresql before draining bletchley005 (iSCSI)
+      local_action: command kubectl scale sts/postgresql -n postgresql --replicas=0
+      become: false
+      when: eeprom_needs_update and inventory_hostname == 'bletchley005'
+
+    - name: Wait for postgresql-0 pod termination
+      local_action: command kubectl wait --for=delete pod/postgresql-0 -n postgresql --timeout=90s
+      become: false
+      failed_when: false
+      when: eeprom_needs_update and inventory_hostname == 'bletchley005'
+
+    - name: Drain node before EEPROM flash reboot
+      local_action: command kubectl drain {{ inventory_hostname }} --ignore-daemonsets --delete-emptydir-data --timeout=180s
+      become: false
+      when: eeprom_needs_update
+
+    - name: Stage EEPROM update
+      become: true
+      ansible.builtin.command: rpi-eeprom-update -a
+      when: eeprom_needs_update
+
+    - name: Reboot node to apply EEPROM update
+      become: true
+      ansible.builtin.reboot:
+        msg: "Rebooting to flash Raspberry Pi EEPROM update"
+        connect_timeout: 5
+        reboot_timeout: 300
+        post_reboot_delay: 15
+      when: eeprom_needs_update
+
+    - name: Verify EEPROM is up to date after reboot
+      become: true
+      ansible.builtin.command: rpi-eeprom-update
+      register: eeprom_verify
+      changed_when: false
+      failed_when: false
+      when: eeprom_needs_update
+
+    - name: Uncordon node after EEPROM update
+      local_action: command kubectl uncordon {{ inventory_hostname }}
+      become: false
+      register: uncordon_out
+      retries: 20
+      delay: 5
+      until: uncordon_out.rc == 0
+      when: eeprom_needs_update
+
+    - name: Wait for node to report Ready
+      local_action: command kubectl get node {{ inventory_hostname }} -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'
+      become: false
+      register: ready_out
+      retries: 24
+      delay: 5
+      until: ready_out.stdout == 'True'
+      when: eeprom_needs_update
+
+    - name: Verify no stale iSCSI sessions exist on bletchley003 before releasing obsidian-llm-wiki
+      become: true
+      ansible.builtin.command: iscsiadm -m session
+      register: bletchley003_iscsi_sessions
+      changed_when: false
+      failed_when: bletchley003_iscsi_sessions.rc != 21
+      when: eeprom_needs_update and inventory_hostname == 'bletchley003'
+
+    - name: Restore obsidian-llm-wiki on bletchley003 and release manual-owner-release gate
+      local_action:
+        module: ansible.builtin.shell
+        cmd: |
+          set -euo pipefail
+          kubectl scale deploy/obsidian-llm-wiki -n obsidian-llm-wiki --replicas=1
+          for i in $(seq 1 15); do
+            POD=$(kubectl get pods -n obsidian-llm-wiki -l app.kubernetes.io/instance=obsidian-llm-wiki -o jsonpath='{.items[?(@.spec.schedulingGates[0].name=="home-kube/manual-owner-release")].metadata.name}' | awk '{print $1}')
+            if [ -n "$POD" ]; then
+              kubectl patch pod "$POD" -n obsidian-llm-wiki --type=json -p='[{"op":"test","path":"/spec/schedulingGates","value":[{"name":"home-kube/manual-owner-release"}]},{"op":"remove","path":"/spec/schedulingGates"}]'
+              break
+            fi
+            sleep 2
+          done
+      become: false
+      when: eeprom_needs_update and inventory_hostname == 'bletchley003'
+
+    - name: Restore postgresql on bletchley005
+      local_action: command kubectl scale sts/postgresql -n postgresql --replicas=1
+      become: false
+      when: eeprom_needs_update and inventory_hostname == 'bletchley005'

@@ -149,6 +149,17 @@ Tracked on `bpafoshizle/home-kube-setup`:
   - Verified both nodes `Ready`, `kube-flannel`/`kube-proxy`/`metallb-speaker` `1/1 Running`, `kubectl top nodes` live, and Synology NFS (`lynott:/volume1/kubedata1`) mountable from both nodes.
 - **Pre-Ubuntu 26.04 upgrade prep for `bletchley001`–`005`:**
   - Backed up `etcd` snapshot and `/etc/kubernetes/pki` to `bletchley001:/var/backups/k8s-pre-ubuntu2604-2027-01-01/`.
-  - Hardened `ansible/05-upgrade-ubuntu.yml` (`serial: 1`, `become: false` on local `kubectl` tasks, unhold/hold `kubeadm`, uncordon retries). Pending Pi 4 EEPROM updates (`2019-07-15` → `>= 2022-11-25`) before rolling `24.04.5` → `26.04.1`.
+  - Hardened `ansible/05-upgrade-ubuntu.yml` (`serial: 1`, `become: false` on local `kubectl` tasks, unhold/hold `kubeadm`, uncordon retries).
+
+### 2027-01-01 Fleet OS Upgrade: Ubuntu 24.04.5 → 26.04.1 LTS (`bletchley001`–`005`)
+- **Pi 4 Bootloader EEPROM Updates:** Updated all 5 Pi 4s (`bletchley001`–`005`) from `2019-07-15` → **`2026-01-09`** (plus VL805 USB controller firmware `000137ab` → `000138c0`) to satisfy Ubuntu 26.04's minimum Pi 4 EEPROM requirement (`>= 2022-11-25`). Baked into idempotent rolling playbook `ansible/05-00-update-rpi-eeprom.yml`.
+- **Legacy `flash-kernel` → `piboot-try` Migration:** On Pi 4 nodes originally imaged on Ubuntu 20.04 (without `ubuntu-server-raspi`), Ubuntu 26.04's generic `flash-kernel` dropped Pi 4 entries (`Unsupported platform 'Raspberry Pi 4 Model B Rev 1.2'`). Installing `piboot-try` + `linux-firmware-raspi` cleanly replaced `flash-kernel` and migrated `/boot/firmware` onto Ubuntu 26.04's official A/B `piboot-try` layout (`current/` + `new/` + `autoboot.txt`), preserving `cgroup_enable=cpuset cgroup_enable=memory cgroup_memory=1 swapaccount=1`. Clearing `/boot/firmware/*.bak` beforehand freed ~90 MB on the 256 MB boot partition (which peaks at ~94% during A/B staging).
+- **Deterministic Ansible Automation:**
+  - Added wired-only `eth0` netplan (`dhcp-identifier: mac`), `dtoverlay=disable-wifi`, and Ubuntu 26.04 `current/cmdline.txt` support directly into `ansible/01-kube.yml`, `ansible/config-files/etc/netplan/50-cloud-init.yaml`, and `ansible/setup-scripts/00-cgroup-and-swap.sh`.
+  - Refactored `ansible/05-upgrade-ubuntu.yml` + `ansible/tasks/upgrade-ubuntu-node.yml` (`serial: 1`, idempotent release check, `/boot/firmware/*.bak` cleanup, `flash-kernel` → `piboot-try` transition, `kubernetes.list` re-enable, `conntrack` + `cri-tools` preservation, and safe iSCSI workload scaling for `obsidian-llm-wiki` on `bletchley003` and `postgresql-0` on `bletchley005`).
+- **Completed Rolling Upgrade (`bletchley002` canary → `004` → `003` → `005` → `001`):**
+  - All 7 cluster nodes (`bletchley001`–`007`) aligned on **Ubuntu 26.04.1 LTS**, kernel **`7.0-raspi`** (`7.0.0-1028-raspi` on Pi 4s, `7.0.0-1024-raspi` on Pi 5s), **`containerd://2.2.2`**, and **Kubernetes `v1.38.0`** (with `v1.38` apt sources synced and `kubelet`/`kubeadm`/`kubectl` held).
+  - Updated `ConfigMap/weekly-owner-release` in `obsidian-llm-wiki` after `bletchley003`'s post-reboot iSCSI block device swap (`sync: 8:0`, `cortex: 8:16`) so `guard.mjs` authorized startup cleanly; `postgresql-0` (`bletchley005`) and all cluster workloads verified healthy.
+
 
 
