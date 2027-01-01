@@ -67,6 +67,30 @@ devices:
     notes: ""
     tags: [kube, pi]
     status: "active"
+  - hostname: bletchley006
+    ip: 192.168.0.79
+    mac: "2C:CF:67:E7:78:F2"
+    serial: ""
+    os: "Ubuntu Server 26.04.1 LTS"
+    role: "kube-worker"
+    location: "home-office"
+    switch_port: 8
+    owner: "Barret"
+    notes: "Raspberry Pi 5 Model B Rev 1.1 (8GB RAM), 128GB microSD, PoE HAT (G)"
+    tags: [kube, pi, pi5]
+    status: "active"
+  - hostname: bletchley007
+    ip: 192.168.0.78
+    mac: "2C:CF:67:E7:74:C3"
+    serial: ""
+    os: "Ubuntu Server 26.04.1 LTS"
+    role: "kube-worker"
+    location: "home-office"
+    switch_port: 7
+    owner: "Barret"
+    notes: "Raspberry Pi 5 Model B Rev 1.1 (8GB RAM), 128GB microSD, PoE HAT (G)"
+    tags: [kube, pi, pi5]
+    status: "active"
   - hostname: lynott
     ip: "192.168.0.43"
     mac: "00:11:32:F9:AA:6F"

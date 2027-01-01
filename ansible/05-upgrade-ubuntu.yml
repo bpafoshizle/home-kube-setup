@@ -6,6 +6,7 @@
   tasks:
     - name: drain the node
       local_action: command kubectl drain {{ inventory_hostname }} --ignore-daemonsets --delete-emptydir-data
+      become: false
       register: kubectl_drain_output
       tags:
         - drain-kubecontrol
@@ -25,9 +26,9 @@
 
     # Have to unhold and marked packages, or you cannot upgrade the OS:
     # https://askubuntu.com/questions/1085295/error-while-trying-to-upgrade-from-ubuntu-18-04-to-18-10-please-install-all-av
-    - name: unlock kubelet and kubectl to allow updating
+    - name: unlock kubelet, kubeadm, and kubectl to allow updating
       become: true
-      command: apt-mark unhold kubelet kubectl  
+      command: apt-mark unhold kubelet kubeadm kubectl  
 
     - name: Run the equivalent of "apt-get update" as a separate step
       become: true
@@ -88,9 +89,9 @@
       tags:
         - final-reboot-kubecontrol
 
-    - name: prevent kubelet and kubectl from being updated
+    - name: prevent kubelet, kubeadm, and kubectl from being updated
       become: true
-      command: apt-mark hold kubelet kubectl
+      command: apt-mark hold kubelet kubeadm kubectl
       tags:
         - hold-kube-packages-kubecontrol
 
@@ -118,7 +119,11 @@
 
     - name: uncordon the node
       local_action: command kubectl uncordon {{ inventory_hostname }}
+      become: false
       register: kubectl_uncordon_output
+      retries: 15
+      delay: 5
+      until: kubectl_uncordon_output.rc == 0
       tags:
         - uncordon-kubecontrol
 
@@ -134,10 +139,12 @@
 ########################################################################
 - name: upgrade OS on kubecompute nodes
   hosts: kubecompute
+  serial: 1
   remote_user: ubuntu
   tasks:
     - name: drain the node
       local_action: command kubectl drain {{ inventory_hostname }} --ignore-daemonsets --delete-emptydir-data
+      become: false
       register: kubectl_drain_output
 
     - name: print kubectl drain output
@@ -153,9 +160,9 @@
 
     # Have to unhold and marked packages, or you cannot upgrade the OS:
     # https://askubuntu.com/questions/1085295/error-while-trying-to-upgrade-from-ubuntu-18-04-to-18-10-please-install-all-av
-    - name: unlock kubelet and kubectl to allow updating
+    - name: unlock kubelet, kubeadm, and kubectl to allow updating
       become: true
-      command: apt-mark unhold kubelet kubectl        
+      command: apt-mark unhold kubelet kubeadm kubectl        
 
     - name: Run the equivalent of "apt-get update" as a separate step
       become: true
@@ -218,9 +225,9 @@
       tags:
         - final-reboot-kubecompute
 
-    - name: prevent kubelet and kubectl from being updated
+    - name: prevent kubelet, kubeadm, and kubectl from being updated
       become: true
-      command: apt-mark hold kubelet kubectl
+      command: apt-mark hold kubelet kubeadm kubectl
       tags:
         - hold-kube-packages-kubecompute
 
@@ -248,7 +255,11 @@
 
     - name: uncordon the node
       local_action: command kubectl uncordon {{ inventory_hostname }}
+      become: false
       register: kubectl_uncordon_output
+      retries: 15
+      delay: 5
+      until: kubectl_uncordon_output.rc == 0
       tags:
         - uncordon-kubecompute
 
@@ -268,6 +279,7 @@
   remote_user: ubuntu
   tasks:
   - name: kubectl apply kube-flannel
-    local_action: command kubectl apply -f https://github.com/flannel-io/flannel/releases/latest/download/kube-flannel.yml 
+    local_action: command kubectl apply -f https://github.com/flannel-io/flannel/releases/latest/download/kube-flannel.yml
+    become: false
   tags:
     - apply-flannel
