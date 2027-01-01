@@ -27,6 +27,8 @@ Before setting `CURATION_GUARD_QUALIFIED=yes`, qualify that specific Cortex/Live
 
 Run `node kube/llm-wiki-curation/verify-cortex.mjs <digest-pinned Cortex image>` to check stale revisions against the Cortex image in a network-isolated disposable container with only synthetic notes. Exit 2 means the guard is missing and an ordinary overwrite displaced the simulated human edit. Passing the standalone test is necessary but does not prove coordination with a real LiveSync writer.
 
+The [guard fixture](write-guard/README.md) verifies the shared local lock and conditional CouchDB commit with two real LiveSync peers. It checks unpublished local edits, unmaterialized remote edits, a competing CouchDB commit and a lost response. The endpoint is restricted to disposable fixtures; the production rollout and authenticated GLM-5.4 run are separate gates.
+
 ## Kubernetes deployment and enablement
 
 1. Apply `kubectl apply -k kube/llm-wiki-curation`. The CronJob, its scoped ServiceAccount, and the separately retained Synology PVC are namespaced to `obsidian-llm-wiki`. Only this workload mounts the journal. Linux NFS locking must work across workers; ownership of the existing journal is UID `996`, GID `998`. The Pod fails closed if the journal is not a mounted NFS volume. The runtime uses a pinned ARM64 Python image and hash-pinned wheels. No vault directory is mounted.

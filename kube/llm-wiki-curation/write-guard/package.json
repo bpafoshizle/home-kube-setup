@@ -1,0 +1,9 @@
+{
+  "name": "llm-wiki-curation-guard",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "@vrtmrz/livesync-commonlib": "0.12.0",
+    "octagonal-wheels": "0.1.57"
+  }
+}
