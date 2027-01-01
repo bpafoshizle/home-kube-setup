@@ -35,6 +35,20 @@
     - name: import bletchley005 tasks
       import_tasks: bletchley005.yml
 
+- name: apply bletchley006 individual configs
+  hosts: bletchley006
+  remote_user: ubuntu
+  tasks:
+    - name: import bletchley006 tasks
+      import_tasks: bletchley006.yml
+
+- name: apply bletchley007 individual configs
+  hosts: bletchley007
+  remote_user: ubuntu
+  tasks:
+    - name: import bletchley007 tasks
+      import_tasks: bletchley007.yml
+
 
 ##################### Common Config #######################
 ###########################################################
@@ -99,8 +113,19 @@
         owner: root
         group: root
         mode: u=rw,g=r,o=r
+      register: containerd_config_result
       tags:
-        - copy-containerd-config-kubecontrol        
+        - copy-containerd-config-kubecontrol
+
+    - name: restart containerd when config changes
+      become: true
+      service:
+        name: containerd
+        state: restarted
+        enabled: yes
+      when: containerd_config_result.changed
+      tags:
+        - copy-containerd-config-kubecontrol
 
     - name: check cgroups and swap options for kernel command line file
       become: true
@@ -189,13 +214,14 @@
       tags:
         - set-kubernetes-apt-source
 
-    - name: install kubelet, kubeadm, and kubectl
+    - name: install kubelet, kubeadm, kubectl, and cri-tools
       become: true
       apt:
         pkg:
         - kubelet
         - kubeadm
         - kubectl
+        - cri-tools
         update_cache: yes
         state: latest
     
@@ -310,6 +336,8 @@
     - name: run join command to join node to cluster
       become: true
       shell: "{{ join_command }}"
+      args:
+        creates: /etc/kubernetes/kubelet.conf
       tags:
         - join
  

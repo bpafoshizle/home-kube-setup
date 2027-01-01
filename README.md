@@ -12,12 +12,14 @@ graph TD
         A[Ansible Playbooks] --> B[Cluster Nodes]
     end
 
-    subgraph "Cluster Nodes (Raspberry Pi 4s)"
+    subgraph "Cluster Nodes (Raspberry Pi 4s & Pi 5s)"
         B1[bletchley001 - Master]
         B2[bletchley002 - Worker]
         B3[bletchley003 - Worker]
         B4[bletchley004 - Worker]
         B5[bletchley005 - Worker]
+        B6[bletchley006 - Worker Pi 5]
+        B7[bletchley007 - Worker Pi 5]
     end
 
     subgraph "Storage"
@@ -29,14 +31,14 @@ graph TD
         E[Tailscale Operator]
     end
 
-    B1 & B2 & B3 & B4 & B5 <--> C
+    B1 & B2 & B3 & B4 & B5 & B6 & B7 <--> C
     B <--> D <--> E
 ```
 
 ## Infrastructure Stack
 
-- **Compute**: Raspberry Pi 4 cluster (8GB models).
-- **OS**: Ubuntu LTS (24.04 LTS).
+- **Compute**: 5x Raspberry Pi 4 (4GB) + 2x Raspberry Pi 5 (8GB).
+- **OS**: Ubuntu Server LTS (24.04 LTS / 26.04 LTS).
 - **Orchestration**: Kubernetes (kubeadm-based).
 - **Networking**:
   - **CNI**: Flannel.

@@ -136,3 +136,19 @@ Tracked on `bpafoshizle/home-kube-setup`:
 - **Symptoms**: During the MetalLB `v0.13.9` → `v0.16.2` upgrade, `kube-controller-manager-bletchley001` entered `CrashLoopBackOff` with `panic: runtime error: index out of range [0] with length 0` at `endpoints_controller.go:223` (`svc.Spec.IPFamilies[0]`) on the 50-byte Service key `kube-system/nginx-ingress-ingress-nginx-controller` (created Apr 2023), stalling the `metallb-speaker` DaemonSet rollout and leaving both old (`v0.13.9`) and new (`v0.16.2`) MetalLB controllers running.
 - **Fix**: Deleted the stale `v0.13.9` `metallb-controller` pod and explicitly patched `ipFamilies: ["IPv4"]` + `ipFamilyPolicy: "SingleStack"` onto `kube-system/nginx-ingress-ingress-nginx-controller` so etcd persisted the defaulted fields. `kube-controller-manager` immediately recovered (`1/1 Running`) and the MetalLB `v0.16.2` rollout completed cleanly.
 
+---
+
+## 2027-01-01 Cluster Expansion: Raspberry Pi 5 Workers (`bletchley006` & `bletchley007`)
+- Added two **Raspberry Pi 5 Model B Rev 1.1 (8 GB RAM, 128 GB microSD, Waveshare PoE HAT (G))** worker nodes running **Ubuntu Server 26.04.1 LTS** (`7.0.0-1024-raspi`, `containerd 2.2.2`, Kubernetes `v1.38.0`):
+  - `bletchley006`: `192.168.0.79` (`2C:CF:67:E7:78:F2`, Netgear `GC108PP` port `g8`)
+  - `bletchley007`: `192.168.0.78` (`2C:CF:67:E7:74:C3`, Netgear `GC108PP` port `g7`)
+- **Pi 5 / Ubuntu 26.04.1 LTS provisioning notes:**
+  - Switched netplan to wired `eth0`-only with `dhcp-identifier: mac` (eliminated ~2-minute DUID/IAID DHCPv4 wait against OpenWrt `dnsmasq`) and disabled onboard Wi-Fi via `dtoverlay=disable-wifi` in `/boot/firmware/config.txt`.
+  - Ubuntu 26.04's A/B `piboot-try` layout reads kernel cmdline from `/boot/firmware/current/cmdline.txt` (and `new/cmdline.txt` during pending kernel tryboot); appended `cgroup_enable=cpuset cgroup_enable=memory cgroup_memory=1 swapaccount=1` and verified `memory` + `cpuset` in `/sys/fs/cgroup/cgroup.controllers`.
+  - Provisioned via `ansible/01-kube.yml` (`kubeversion=v1.38.0`), `03-add-packages.yml`, `03-add-local-hosts.yml`, `02-harden.yml`, plus `cri-tools` and synced `/etc/hosts` across all 7 nodes.
+  - Verified both nodes `Ready`, `kube-flannel`/`kube-proxy`/`metallb-speaker` `1/1 Running`, `kubectl top nodes` live, and Synology NFS (`lynott:/volume1/kubedata1`) mountable from both nodes.
+- **Pre-Ubuntu 26.04 upgrade prep for `bletchley001`–`005`:**
+  - Backed up `etcd` snapshot and `/etc/kubernetes/pki` to `bletchley001:/var/backups/k8s-pre-ubuntu2604-2027-01-01/`.
+  - Hardened `ansible/05-upgrade-ubuntu.yml` (`serial: 1`, `become: false` on local `kubectl` tasks, unhold/hold `kubeadm`, uncordon retries). Pending Pi 4 EEPROM updates (`2019-07-15` → `>= 2022-11-25`) before rolling `24.04.5` → `26.04.1`.
+
+
