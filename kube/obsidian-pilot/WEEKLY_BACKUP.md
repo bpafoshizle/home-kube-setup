@@ -127,6 +127,9 @@ and `kubernetesProbeImage` set to the pinned ARM64 LiveSync image already used
 by the capture worker. `workers` keys and values are exact node names. Keep the existing
 `vault-backup` ServiceAccount and scoped bindings. The runtime is a Pod and
 uses Kubernetes-projected identity; it needs no host kubeconfig or SSH key.
+After adding or retiring a node, update the exact worker list in the site
+ConfigMap and repeat the read-only preflight before the next scheduled backup.
+An unexpected node is a backup refusal, not a node the runner ignores.
 
 Worker checks run in short-lived, pinned privileged Pods with host PID access
 to perform the same read-only device, mount, and session attestation. They

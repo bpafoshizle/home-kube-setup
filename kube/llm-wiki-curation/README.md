@@ -25,6 +25,8 @@ Return one JSON text block: `{"status":"written","sha256":"…"}` for durably co
 
 Before setting `CURATION_GUARD_QUALIFIED=yes`, qualify that specific Cortex/LiveSync combination using synthetic content. Verify stale updates and create collisions fail against an intervening LiveSync write, the winning bytes match exactly, and a response lost after commit can be reconciled through `vault_read_note`. Verify scoped authentication, read-after-write and the backup interlock in the cluster. The test fixture in this directory demonstrates the contract with SQLite conditional statements, not with production Cortex. The runner will refuse to run unless both the operator qualification flag and the advertised tool schema are present.
 
+Run `node kube/llm-wiki-curation/verify-cortex.mjs <digest-pinned Cortex image>` to check stale revisions against the Cortex image in a network-isolated disposable container with only synthetic notes. Exit 2 means the guard is missing and an ordinary overwrite displaced the simulated human edit. Passing the standalone test is necessary but does not prove coordination with a real LiveSync writer.
+
 ## Kubernetes deployment and enablement
 
 1. Apply `kubectl apply -k kube/llm-wiki-curation`. The CronJob, its scoped ServiceAccount, and the separately retained Synology PVC are namespaced to `obsidian-llm-wiki`. Only this workload mounts the journal. Linux NFS locking must work across workers; ownership of the existing journal is UID `996`, GID `998`. The Pod fails closed if the journal is not a mounted NFS volume. The runtime uses a pinned ARM64 Python image and hash-pinned wheels. No vault directory is mounted.
