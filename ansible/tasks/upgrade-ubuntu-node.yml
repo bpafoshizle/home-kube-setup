@@ -1,0 +1,259 @@
+---
+# Reusable per-node Ubuntu LTS release upgrade task list (imported by 05-upgrade-ubuntu.yml)
+- name: Ensure update-manager-core is installed
+  become: true
+  ansible.builtin.apt:
+    name: update-manager-core
+    update_cache: yes
+    cache_valid_time: 3600
+    state: present
+
+- name: Check if a new Ubuntu LTS release is available
+  become: true
+  ansible.builtin.command: do-release-upgrade -c
+  register: release_check
+  changed_when: false
+  failed_when: false
+
+- name: Set flag for release upgrade availability
+  ansible.builtin.set_fact:
+    ubuntu_release_available: "{{ 'New release' in release_check.stdout }}"
+
+- name: Report release check result
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }}: {{ release_check.stdout_lines | default(['up to date']) | join(' | ') }}"
+
+- name: Run rolling Ubuntu LTS upgrade when a new release is available
+  when: ubuntu_release_available
+  block:
+    - name: Scale down obsidian-llm-wiki before draining bletchley003 (iSCSI)
+      local_action: command kubectl scale deploy/obsidian-llm-wiki -n obsidian-llm-wiki --replicas=0
+      become: false
+      when: inventory_hostname == 'bletchley003'
+
+    - name: Wait for obsidian-llm-wiki pod termination
+      local_action: command kubectl wait --for=delete pod -n obsidian-llm-wiki -l app.kubernetes.io/instance=obsidian-llm-wiki --timeout=90s
+      become: false
+      failed_when: false
+      when: inventory_hostname == 'bletchley003'
+
+    - name: Scale down postgresql before draining bletchley005 (iSCSI)
+      local_action: command kubectl scale sts/postgresql -n postgresql --replicas=0
+      become: false
+      when: inventory_hostname == 'bletchley005'
+
+    - name: Wait for postgresql-0 pod termination
+      local_action: command kubectl wait --for=delete pod/postgresql-0 -n postgresql --timeout=90s
+      become: false
+      failed_when: false
+      when: inventory_hostname == 'bletchley005'
+
+    - name: Drain the node
+      local_action: command kubectl drain {{ inventory_hostname }} --ignore-daemonsets --delete-emptydir-data --timeout=180s
+      become: false
+      register: kubectl_drain_output
+
+    - name: Free space on /boot/firmware by removing old .bak kernel/initrd files
+      become: true
+      ansible.builtin.shell: rm -f /boot/firmware/*.bak
+      changed_when: false
+
+    - name: Unhold kubelet, kubeadm, and kubectl before OS upgrade
+      become: true
+      ansible.builtin.command: apt-mark unhold kubelet kubeadm kubectl
+
+    - name: Upgrade existing packages to latest for current release
+      become: true
+      ansible.builtin.apt:
+        update_cache: yes
+        upgrade: dist
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+
+    - name: Check if reboot is needed before release upgrade
+      become: true
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: pre_upgrade_reboot_required
+
+    - name: Reboot before release upgrade if pending
+      become: true
+      ansible.builtin.reboot:
+        reboot_timeout: 600
+        post_reboot_delay: 15
+      when: pre_upgrade_reboot_required.stat.exists
+
+    - name: Upgrade Ubuntu with do-release-upgrade (non-interactive)
+      become: true
+      ansible.builtin.command: do-release-upgrade -f DistUpgradeViewNonInteractive
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+      register: release_upgrade_result
+      failed_when: false
+
+    - name: Transition legacy flash-kernel to piboot-try + linux-firmware-raspi if needed on Pi 4
+      become: true
+      ansible.builtin.shell: |
+        set -euo pipefail
+        export DEBIAN_FRONTEND=noninteractive
+        if grep -q 'VERSION_ID="26.04"' /etc/os-release && dpkg -s flash-kernel >/dev/null 2>&1; then
+          apt-get install -y piboot-try linux-firmware-raspi
+        fi
+        dpkg --configure -a
+      when: release_upgrade_result.rc != 0
+
+    - name: Verify system reached new Ubuntu release or fail if upgrade truly failed
+      become: true
+      ansible.builtin.shell: |
+        set -euo pipefail
+        test -z "$(dpkg --audit)"
+        grep -q 'VERSION_ID="26.04"' /etc/os-release
+      changed_when: false
+
+    - name: Re-enable Kubernetes apt source if disabled or renamed by do-release-upgrade
+      become: true
+      ansible.builtin.shell: |
+        set -euo pipefail
+        rm -f /etc/apt/sources.list.d/kubernetes.list.migrate
+        if [ ! -f /etc/apt/sources.list.d/kubernetes.list ] && [ -f /etc/apt/sources.list.d/kubernetes.list.disabled ]; then
+          sed 's/^# *deb /deb /g; s/ # disabled on upgrade to .*$//g' /etc/apt/sources.list.d/kubernetes.list.disabled > /etc/apt/sources.list.d/kubernetes.list
+        elif [ ! -f /etc/apt/sources.list.d/kubernetes.list ] && [ -f /etc/apt/sources.list.d/kubernetes.list.distUpgrade ]; then
+          cp /etc/apt/sources.list.d/kubernetes.list.distUpgrade /etc/apt/sources.list.d/kubernetes.list
+        fi
+        if [ -f /etc/apt/sources.list.d/kubernetes.list ]; then
+          sed -i 's/^# *deb /deb /g; s/ # disabled on upgrade to .*$//g' /etc/apt/sources.list.d/kubernetes.list
+          rm -f /etc/apt/sources.list.d/kubernetes.list.disabled /etc/apt/sources.list.d/kubernetes.list.distUpgrade
+        fi
+        if [ -f /etc/apt/sources.list.d/kubernetes.sources ]; then
+          sed -i 's/^Enabled: no/Enabled: yes/g' /etc/apt/sources.list.d/kubernetes.sources
+        fi
+
+    - name: Ensure conntrack and cri-tools remain installed
+      become: true
+      ansible.builtin.apt:
+        name:
+          - conntrack
+          - cri-tools
+        update_cache: yes
+        state: present
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+
+    - name: Re-hold kubelet, kubeadm, and kubectl
+      become: true
+      ansible.builtin.command: apt-mark hold kubelet kubeadm kubectl
+
+    - name: Ensure /etc/crictl.yaml is intact
+      become: true
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/config-files/etc/crictl.yaml"
+        dest: /etc/crictl.yaml
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Ensure /etc/containerd dir exists
+      become: true
+      ansible.builtin.file:
+        path: /etc/containerd
+        state: directory
+
+    - name: Ensure /etc/containerd/config.toml enforces SystemdCgroup
+      become: true
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/config-files/etc/containerd/config.toml"
+        dest: /etc/containerd/config.toml
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Ensure wired-only eth0 netplan with MAC DHCP identifier is intact
+      become: true
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/config-files/etc/netplan/50-cloud-init.yaml"
+        dest: /etc/netplan/50-cloud-init.yaml
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Disable onboard Wi-Fi in /boot/firmware/config.txt
+      become: true
+      ansible.builtin.lineinfile:
+        path: /boot/firmware/config.txt
+        line: "dtoverlay=disable-wifi"
+        state: present
+
+    - name: Ensure cgroup_enable=memory flags are present in active cmdline.txt
+      become: true
+      ansible.builtin.script: "{{ playbook_dir }}/setup-scripts/00-cgroup-and-swap.sh"
+
+    - name: Final reboot into upgraded Ubuntu release and kernel
+      become: true
+      ansible.builtin.reboot:
+        reboot_timeout: 600
+        post_reboot_delay: 20
+
+    - name: Verify upgraded OS and kernel
+      ansible.builtin.command: uname -a
+      register: post_upgrade_uname
+      changed_when: false
+
+    - name: Print upgraded kernel
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }} -> {{ post_upgrade_uname.stdout }}"
+
+    - name: Uncordon the node
+      local_action: command kubectl uncordon {{ inventory_hostname }}
+      become: false
+      register: kubectl_uncordon_output
+      retries: 24
+      delay: 5
+      until: kubectl_uncordon_output.rc == 0
+
+    - name: Wait for node to report Ready
+      local_action: command kubectl get node {{ inventory_hostname }} -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'
+      become: false
+      register: ready_out
+      retries: 24
+      delay: 5
+      until: ready_out.stdout == 'True'
+
+    - name: Verify no stale iSCSI sessions exist on bletchley003 before releasing obsidian-llm-wiki
+      become: true
+      ansible.builtin.command: iscsiadm -m session
+      register: bletchley003_iscsi_sessions
+      changed_when: false
+      failed_when: bletchley003_iscsi_sessions.rc != 21
+      when: inventory_hostname == 'bletchley003'
+
+    - name: Restore obsidian-llm-wiki on bletchley003 and release manual-owner-release gate
+      local_action:
+        module: ansible.builtin.shell
+        cmd: |
+          set -euo pipefail
+          kubectl scale deploy/obsidian-llm-wiki -n obsidian-llm-wiki --replicas=1
+          for i in $(seq 1 15); do
+            POD=$(kubectl get pods -n obsidian-llm-wiki -l app.kubernetes.io/instance=obsidian-llm-wiki -o jsonpath='{.items[?(@.spec.schedulingGates[0].name=="home-kube/manual-owner-release")].metadata.name}' | awk '{print $1}')
+            if [ -n "$POD" ]; then
+              kubectl patch pod "$POD" -n obsidian-llm-wiki --type=json -p='[{"op":"test","path":"/spec/schedulingGates","value":[{"name":"home-kube/manual-owner-release"}]},{"op":"remove","path":"/spec/schedulingGates"}]'
+              break
+            fi
+            sleep 2
+          done
+      become: false
+      when: inventory_hostname == 'bletchley003'
+
+    - name: Wait for obsidian-llm-wiki rollout
+      local_action: command kubectl rollout status deploy/obsidian-llm-wiki -n obsidian-llm-wiki --timeout=300s
+      become: false
+      when: inventory_hostname == 'bletchley003'
+
+    - name: Restore postgresql on bletchley005
+      local_action: command kubectl scale sts/postgresql -n postgresql --replicas=1
+      become: false
+      when: inventory_hostname == 'bletchley005'
+
+    - name: Wait for postgresql rollout
+      local_action: command kubectl rollout status sts/postgresql -n postgresql --timeout=180s
+      become: false
+      when: inventory_hostname == 'bletchley005'

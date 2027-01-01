@@ -6,7 +6,7 @@ devices:
     ip: 192.168.0.84
     mac: "DC:A6:32:9E:52:16"
     serial: ""
-    os: "Ubuntu Server"
+    os: "Ubuntu Server 26.04.1 LTS"
     role: "kube-control-plane"
     location: "home-office"
     rack_position: 5
@@ -19,7 +19,7 @@ devices:
     ip: 192.168.0.83
     mac: "DC:A6:32:98:4D:2A"
     serial: ""
-    os: "Ubuntu Server"
+    os: "Ubuntu Server 26.04.1 LTS"
     role: "kube-worker"
     location: "home-office"
     rack_position: 2
@@ -32,7 +32,7 @@ devices:
     ip: 192.168.0.82
     mac: "DC:A6:32:94:6A:5F"
     serial: ""
-    os: "Ubuntu Server"
+    os: "Ubuntu Server 26.04.1 LTS"
     role: "kube-worker"
     location: "home-office"
     rack_position: 3
@@ -45,7 +45,7 @@ devices:
     ip: 192.168.0.81
     mac: "DC:A6:32:94:6B:22"
     serial: ""
-    os: "Ubuntu Server"
+    os: "Ubuntu Server 26.04.1 LTS"
     role: "kube-worker"
     location: "home-office"
     rack_position: 1
@@ -58,7 +58,7 @@ devices:
     ip: 192.168.0.80
     mac: "DC:A6:32:98:4D:5A"
     serial: ""
-    os: "Ubuntu Server"
+    os: "Ubuntu Server 26.04.1 LTS"
     role: "kube-worker"
     location: "home-office"
     rack_position: 4
