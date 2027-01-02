@@ -220,9 +220,22 @@ async function verifyScopedLiveSync(policy, config, io) {
     Object.values(value).every(entry => typeof entry === 'string'));
   const level = `${databaseName}-livesync-v2`;
   const {path} = await file(`${level}/CURRENT`);
-  const manifest = await io.readFile(path, 'utf8');
-  requireCondition(/^MANIFEST-[0-9]+\n$/.test(manifest), 'REQUIRED_STATE_SHAPE_INVALID');
-  requireCondition((await file(`${level}/${manifest.trimEnd()}`)).stat.size > 0, 'REQUIRED_STATE_ABSENT');
+  let manifest = await io.readFile(path, 'utf8');
+  for (let attempt = 0; ; attempt++) {
+    requireCondition(/^MANIFEST-[0-9]+\n$/.test(manifest), 'REQUIRED_STATE_SHAPE_INVALID');
+    try {
+      requireCondition((await file(`${level}/${manifest.trimEnd()}`)).stat.size > 0, 'REQUIRED_STATE_ABSENT');
+      break;
+    } catch (error) {
+      // LevelDB can replace CURRENT and retire the previous manifest between
+      // these reads. Retry only on a demonstrated pointer change; a missing
+      // manifest still referenced by CURRENT fails closed.
+      if (error.code !== 'ENOENT' || attempt >= 3) throw error;
+      const next = await io.readFile(path, 'utf8');
+      if (next === manifest) throw error;
+      manifest = next;
+    }
+  }
 }
 
 function exactRelease(config, release) {
