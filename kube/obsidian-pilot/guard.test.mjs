@@ -308,6 +308,20 @@ test('missing active state fails even with legacy, wrong-vault and wrong-databas
   }
 });
 
+test('LevelDB can replace CURRENT and retire the old manifest while the guard checks it', async () => {
+  const {config, dependencies, files} = scopedFixture();
+  const lstat = dependencies.lstat;
+  dependencies.lstat = async path => {
+    if (path === `${level}/MANIFEST-000001`) {
+      files.set(`${level}/MANIFEST-000002`, 'replacement manifest');
+      files.set(`${level}/CURRENT`, 'MANIFEST-000002\n');
+      files.delete(path);
+    }
+    return lstat(path);
+  };
+  assert.deepEqual(await verify(config, dependencies), {warning: false});
+});
+
 test('malformed active JSON and wrong JSON types fail closed', async () => {
   for (const [path, contents, reason] of [
     [kv, '', 'STATE_JSON_INVALID'], [queue, '{', 'STATE_JSON_INVALID'],
