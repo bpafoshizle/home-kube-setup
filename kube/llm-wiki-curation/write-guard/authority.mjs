@@ -37,6 +37,9 @@ export function couchAuthority(settings, {transport = fetch} = {}) {
   });
 
   return {
+    async ready() {
+      await database.ready.promise;
+    },
     async read(path) {
       await database.ready.promise;
       const id = await database.path2id(path);

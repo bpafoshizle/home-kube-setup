@@ -175,6 +175,7 @@ Private runner JSON fields:
 | `workers` | Object mapping each Node name to a pinned SSH host or `user@host` |
 | `keySecret` | Dedicated weekly key Secret name in the synthetic namespace |
 | `cortexReadOnly` | Optional boolean (default `true`); `false` requires live scope and a matching chart |
+| `curationGuard` | For the guarded `obsidian-llm-wiki` pair: `images` mapping `livesync` and `cortex` to the qualified digests, `credentialSecret` naming the dedicated Cortex-side bearer Secret, and exact `imagePullSecrets` list (`[]` for public images) |
 | `keep` | Optional integer 2–100 (default 2) |
 | `storage.vault`, `storage.destination` (`storage.sync` for 1.0.52) | Each contains `claim`, `claimUID`, `pvUID`, `source` (`server:/export`, from the bound PV, without a subPath) |
 | `storage.cortex` (`storage.sync` for 1.0.58) | `claim`, `claimUID`, `pvUID`, exact PV `iscsi` spec object, `serial`, `filesystemUUID` |

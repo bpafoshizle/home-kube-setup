@@ -24,6 +24,26 @@
 {{- $scoped := or $sqlite (eq .Values.livesync.image $scopedImage) }}
 {{- $liveBackup := and .Values.weeklyBackupOptIn (eq .Values.weeklyBackupScope "live") }}
 {{- $namespace := .Release.Namespace }}
+{{- $guarded := .Values.curationGuard.enabled }}
+{{- $livesyncRuntime := .Values.livesync.image }}
+{{- $cortexRuntime := .Values.cortex.image }}
+{{- $guardCredentials := "" }}
+{{- if $guarded }}
+{{- if not (and $liveBackup $sqlite .Values.accessHold (not .Values.cortex.readOnly) (eq $namespace "obsidian-llm-wiki") (not .Values.recoveryProofConfigMap)) }}
+{{- fail "curation guard requires the live write-enabled llm-wiki backup profile" }}
+{{- end }}
+{{- $livesyncRuntime = required "curationGuard.livesyncImage required" .Values.curationGuard.livesyncImage }}
+{{- $cortexRuntime = required "curationGuard.cortexImage required" .Values.curationGuard.cortexImage }}
+{{- $guardCredentials = required "curationGuard.credentialSecret required" .Values.curationGuard.credentialSecret }}
+{{- if or (eq $livesyncRuntime .Values.livesync.image) (eq $cortexRuntime .Values.cortex.image) }}
+{{- fail "both members of the guarded pair must differ from stock images" }}
+{{- end }}
+{{- range $image := list $livesyncRuntime $cortexRuntime }}
+{{- if not (regexMatch "^[a-z0-9][a-z0-9._:/-]+@sha256:[0-9a-f]{64}$" $image) }}
+{{- fail "curation guard images must be digest-pinned" }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- $legacyBackupName := and (eq $namespace $vault) (regexMatch "^obsidian-weekly-[a-z0-9-]+$" $namespace) }}
 {{- $liveName := and $liveBackup (regexMatch "^obsidian-[a-z0-9]+(-[a-z0-9]+)*$" $namespace) (ne $namespace "obsidian-pilot") (not (hasPrefix "obsidian-weekly-" $namespace)) }}
 {{- $liveVaultId := or (eq $vault $namespace) (eq $vault (printf "obsidian-weekly-%s" (trimPrefix "obsidian-" $namespace))) }}
@@ -109,10 +129,17 @@ spec:
         {{- if .Values.weeklyBackupOptIn }}
         home-kube/weekly-backup: {{ .Values.weeklyBackupScope | quote }}
         {{- end }}
+        {{- if $guarded }}
+        home-kube/curation-guard: "v1"
+        {{- end }}
         home-kube/guard-checksum: {{ .Files.Get "files/guard.mjs" | sha256sum }}
         home-kube/config-checksum: {{ dict "vault" $vault "origin" $origin "sources" .Values.mountSources "livesync" .Values.livesync "cortex" .Values.cortex | toJson | sha256sum }}
     spec:
       automountServiceAccountToken: false
+      {{- if and $guarded .Values.curationGuard.imagePullSecret }}
+      imagePullSecrets:
+        - name: {{ .Values.curationGuard.imagePullSecret | quote }}
+      {{- end }}
       schedulingGates:
         - name: home-kube/manual-owner-release
       nodeSelector:
@@ -154,11 +181,14 @@ spec:
       {{- end }}
       containers:
         - name: livesync
-          image: {{ .Values.livesync.image | quote }}
+          image: {{ $livesyncRuntime | quote }}
           command: [node, /guard/guard.mjs, /guard/livesync.json, livesync-cli, --vault, /vault, daemon]
           env:
             - name: LIVESYNC_DB_PATH
               value: /data
+            {{- if $guarded }}
+            - {name: CURATION_GUARD_MODE, value: production}
+            {{- end }}
             - name: POD_UID
               valueFrom:
                 fieldRef: {fieldPath: metadata.uid}
@@ -177,8 +207,11 @@ spec:
             - {name: sync, mountPath: /data, subPath: {{ .Values.subPaths.livesync | quote }}}
             - {name: guard, mountPath: /guard, readOnly: true}
             - {name: owner, mountPath: /owner, readOnly: true}
+            {{- if $guarded }}
+            - {name: write-coordination, mountPath: /write-coordination}
+            {{- end }}
         - name: cortex
-          image: {{ .Values.cortex.image | quote }}
+          image: {{ $cortexRuntime | quote }}
           command: [/usr/bin/tini, --, node, /guard/guard.mjs, /guard/cortex.json, node, --enable-source-maps, dist/src/vault-mcp/server.js]
           env:
             - {name: VAULT_PATH, value: /vault}
@@ -193,6 +226,14 @@ spec:
                 secretKeyRef:
                   name: {{ required "cortex.authSecret required" .Values.cortex.authSecret }}
                   key: token
+            {{- if $guarded }}
+            - {name: CURATION_GUARD_MODE, value: production}
+            - name: CURATION_MCP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $guardCredentials | quote }}
+                  key: runner-token
+            {{- end }}
             - name: POD_UID
               valueFrom:
                 fieldRef: {fieldPath: metadata.uid}
@@ -223,6 +264,9 @@ spec:
             {{- end }}
             - {name: guard, mountPath: /guard, readOnly: true}
             - {name: owner, mountPath: /owner, readOnly: true}
+            {{- if $guarded }}
+            - {name: write-coordination, mountPath: /write-coordination}
+            {{- end }}
       volumes:
         - name: vault
           persistentVolumeClaim: {claimName: {{ required "vault claim required" .Values.claims.vault }}}
@@ -233,6 +277,10 @@ spec:
         {{- if $liveBackup }}
         - name: cortex-scratch
           emptyDir: {medium: Memory, sizeLimit: 128Mi}
+        {{- end }}
+        {{- if $guarded }}
+        - name: write-coordination
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
         {{- end }}
         - name: guard
           configMap: {name: {{ .Release.Name }}-guard}
