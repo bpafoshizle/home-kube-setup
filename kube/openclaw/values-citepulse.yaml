@@ -31,8 +31,6 @@ app-template:
     main:
       annotations:
         metallb.universe.tf/loadBalancerIPs: 192.168.0.205
-        tailscale.com/expose: "true"
-        tailscale.com/hostname: "openclaw-citepulse"
 
   configMaps:
     config:
@@ -42,10 +40,14 @@ app-template:
             "gateway": {
               "port": 18789,
               "mode": "local",
-              "trustedProxies": ["10.0.0.1"],
+              "trustedProxies": ["10.0.0.1", "10.244.0.0/16"],
               "controlUi": {
                 "dangerouslyDisableDeviceAuth": true,
-                "allowedOrigins": ["http://192.168.0.205:18789", "http://openclaw-citepulse:18789"]
+                "allowedOrigins": [
+                  "http://192.168.0.205:18789",
+                  "http://openclaw-citepulse:18789",
+                  "https://openclaw-citepulse.tail55ae3f.ts.net"
+                ]
               }
             },
 
