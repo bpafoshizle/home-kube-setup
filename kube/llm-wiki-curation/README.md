@@ -11,7 +11,7 @@ The Kubernetes `CronJob` is set to **06:00 UTC**. It ships suspended; `CURATION_
 
 ## Production gate: conditional writes and runner identity
 
-Current live Cortex exposes regular write and patch tools. Those do not provide a revision precondition against both Cortex and LiveSync writers. A client-side read followed by an ordinary edit, and an atomic rename preceded by a separate comparison, are not sufficient. The runner does not use these operations, including for creation.
+The ordinary Cortex endpoint exposes regular write and patch tools. Those do not provide a revision precondition against both Cortex and LiveSync writers. The runner uses the separate `/mcp/curation` endpoint and its dedicated bearer, including for creation.
 
 The required private Cortex MCP tool contract is `vault_write_note_if_revision`:
 
@@ -21,20 +21,37 @@ The required private Cortex MCP tool contract is `vault_write_note_if_revision`:
 | `expected_sha256` | SHA-256 of the exact UTF-8 note bytes returned by an unpaged `vault_read_note`, or JSON `null` for create-if-absent. |
 | `content` | Exact replacement Markdown including frontmatter. |
 
-Return one JSON text block: `{"status":"written","sha256":"…"}` for durably committed exact content, or `{"status":"conflict"}` when the precondition fails and nothing was changed. File absence must not be inferred from the search index. The compare and commit must be serialized with *every* writer at the write authority, including LiveSync. A Cortex-only lock is inadequate if LiveSync can write outside it. The pinned release does not meet this contract. A compatible version must also authenticate this runner with a dedicated, revocable private credential; the live release's shared static bearer is not a dedicated runner identity.
+Return one JSON text block: `{"status":"written","sha256":"…"}` for durably committed exact content, or `{"status":"conflict"}` when the precondition fails and nothing was changed. File absence must not be inferred from the search index. The compare and commit must be serialized with *every* writer at the write authority, including LiveSync. The deployed pair combines a shared filesystem writer lock with an authoritative CouchDB revision check. The guarded endpoint accepts only the dedicated runner bearer and leaves the CouchDB and encryption settings inside LiveSync.
 
 Before setting `CURATION_GUARD_QUALIFIED=yes`, qualify that specific Cortex/LiveSync combination using synthetic content. Verify stale updates and create collisions fail against an intervening LiveSync write, the winning bytes match exactly, and a response lost after commit can be reconciled through `vault_read_note`. Verify scoped authentication, read-after-write and the backup interlock in the cluster. The test fixture in this directory demonstrates the contract with SQLite conditional statements, not with production Cortex. The runner will refuse to run unless both the operator qualification flag and the advertised tool schema are present.
 
 Run `node kube/llm-wiki-curation/verify-cortex.mjs <digest-pinned Cortex image>` to check stale revisions against the Cortex image in a network-isolated disposable container with only synthetic notes. Exit 2 means the guard is missing and an ordinary overwrite displaced the simulated human edit. Passing the standalone test is necessary but does not prove coordination with a real LiveSync writer.
 
-The [guard fixture](write-guard/README.md) verifies the shared local lock and conditional CouchDB commit with two real LiveSync peers. It checks unpublished local edits, unmaterialized remote edits, a competing CouchDB commit and a lost response. The endpoint is restricted to disposable fixtures; the production rollout and authenticated GLM-5.4 run are separate gates.
+The [guard fixture](write-guard/README.md) verifies the shared local lock and conditional CouchDB commit with two real LiveSync peers. It checks unpublished local edits, unmaterialized remote edits, a competing CouchDB commit and a lost response. The pinned live pair passed guarded authentication and an end-to-end backup from the standard CronJob template. See the [rollout evidence](https://github.com/bpafoshizle/home-kube-setup/issues/118#issuecomment-8297121878).
 
 ## Kubernetes deployment and enablement
 
 1. Apply `kubectl apply -k kube/llm-wiki-curation`. The CronJob, its scoped ServiceAccount, and the separately retained Synology PVC are namespaced to `obsidian-llm-wiki`. Only this workload mounts the journal. Linux NFS locking must work across workers; ownership of the existing journal is UID `996`, GID `998`. The Pod fails closed if the journal is not a mounted NFS volume. The runtime uses a pinned ARM64 Python image and hash-pinned wheels. No vault directory is mounted.
 2. Provide `Secret/llm-wiki-curation-credentials` through the cluster's credential workflow, with `journal-key` (the persistent Fernet key), `cortex-token` (a dedicated guarded Cortex bearer), and `ollama-token` (the Cloud API key). The journal key must remain recoverable. Do not replace the key over a nonempty journal. The Pod gets a short-lived Kubernetes API token automatically: it can inspect the named backup CronJob, Jobs in the vault namespace, and the maintenance Lease. No OS account, kubeconfig or SSH key is used.
-3. Set `CORTEX_ENDPOINT` in `ConfigMap/llm-wiki-curation-settings` to the qualified private HTTPS MCP URL. Keep `OLLAMA_ENDPOINT=https://ollama.com` and `OLLAMA_MODEL=glm-5.4` for Cloud; verify model access with synthetic prose only. To switch, set `OLLAMA_LOCAL=yes` and the exact LAN/Tailscale endpoint and model. Omit `ollama-token` for unauthenticated local Ollama. Bearer credentials require HTTPS. No redirects, HTTP proxies, or provider fallback.
+3. Set `CORTEX_ENDPOINT` in `ConfigMap/llm-wiki-curation-settings` to the qualified private HTTPS MCP URL. Verify that a Pod using the runner's network settings can reach this URL with normal TLS hostname verification and discover the guarded tools with the dedicated bearer. Keep `OLLAMA_ENDPOINT=https://ollama.com` and `OLLAMA_MODEL=glm-5.4` for Cloud; verify model access with synthetic prose only. To switch, set `OLLAMA_LOCAL=yes` and the exact LAN/Tailscale endpoint and model. Omit `ollama-token` for unauthenticated local Ollama. Bearer credentials require HTTPS. No redirects, HTTP proxies, or provider fallback.
 4. With the backup CronJob active and the live guard qualified, set both feature gates to `yes` in the settings ConfigMap and patch `CronJob/llm-wiki-curation` to `spec.suspend: false`. The CronJob runs at 06:00 UTC and accepts a scheduled start up to ten minutes late. Do not do this during that window if an immediate catch-up run is unwanted.
+
+### Runner reachability
+
+The curation schedule is suspended pending a private HTTPS path from the runner
+Pod. A credential-free probe on the runner's node found:
+
+| Path | Result |
+| --- | --- |
+| Runner node's Pod → Cortex Kubernetes Service | Service DNS resolved; Cortex returned the expected `401`. |
+| Runner node's Pod → private Tailscale HTTPS hostname | DNS returned `ENOTFOUND`. |
+| Runner node's Pod → Tailscale IP directly, retaining the TLS hostname | TCP connection timed out. |
+| Tailnet-connected desktop → private Tailscale HTTPS hostname | DNS resolved; Cortex returned the expected `401`. |
+
+The runner's node had no Tailscale client and routed the Tailnet IP through its
+ordinary Ethernet interface. A DNS override alone will not give the Pod a
+route. Qualify a scoped route to the private endpoint before enabling curation.
+Use the in-cluster HTTP Service only as a credential-free diagnostic.
 
 ## Operate
 
