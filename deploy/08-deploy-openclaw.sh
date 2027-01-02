@@ -104,6 +104,12 @@ helm upgrade --install openclaw-citepulse "$CHART_DIR" \
 	-f "$KUBE_DIR/values-common.yaml" \
 	-f "$KUBE_DIR/values-citepulse.yaml"
 
+# Apply Tailscale Managed HTTPS Ingresses
+echo ""
+echo "--- Applying Tailscale HTTPS Ingresses ---"
+kubectl apply -f "$KUBE_DIR/ingress-personal.yaml"
+kubectl apply -f "$KUBE_DIR/ingress-citepulse.yaml"
+
 # Wait for pods to be ready
 echo ""
 echo "=== Waiting for pods to be ready ==="

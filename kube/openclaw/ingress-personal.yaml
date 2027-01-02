@@ -1,0 +1,27 @@
+---
+# Tailscale Managed Ingress for OpenClaw Personal (Neumann) HTTPS
+# Automatically provisions a Let's Encrypt certificate and MagicDNS hostname.
+# URL: https://openclaw-personal.tail55ae3f.ts.net
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: openclaw-personal-ingress
+  namespace: openclaw
+  annotations:
+    tailscale.com/hostname: openclaw-personal
+spec:
+  ingressClassName: tailscale
+  tls:
+    - hosts:
+        - openclaw-personal.tail55ae3f.ts.net
+  rules:
+    - host: openclaw-personal.tail55ae3f.ts.net
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: openclaw-main
+                port:
+                  number: 18789

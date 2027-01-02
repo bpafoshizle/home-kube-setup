@@ -6,8 +6,8 @@
 #   - headlamp              → https://homelab-headlamp.tail55ae3f.ts.net
 #   - media stack           → https://homelab-media.tail55ae3f.ts.net/{transmission,sonarr,radarr,prowlarr}
 #   - opencode              → https://opencode-web.tail55ae3f.ts.net
-#   - openclaw (personal)   → http://openclaw-personal:18789
-#   - openclaw (citepulse)  → http://openclaw-citepulse:18789
+#   - openclaw (personal)   → https://openclaw-personal.tail55ae3f.ts.net
+#   - openclaw (citepulse)  → https://openclaw-citepulse.tail55ae3f.ts.net
 #   - postgresql            → homelab-postgres:5432
 #   - rustdesk hbbs         → rustdesk-hbbs:21115-21118
 #   - rustdesk hbbr         → rustdesk-hbbr:21117,21119
@@ -41,6 +41,14 @@ echo "--- OpenCode ---"
 kubectl apply -f "$SCRIPT_DIR/../kube/opencode/opencode-ingress.yaml" \
     2>/dev/null && echo "  ✓ Applied" || echo "  ⚠ Failed to apply (is opencode namespace created?)"
 
+# ── OpenClaw (Personal + CitePulse) ───────────────────────────────────────────
+echo ""
+echo "--- OpenClaw ---"
+kubectl apply -f "$SCRIPT_DIR/../kube/openclaw/ingress-personal.yaml" \
+    2>/dev/null && echo "  ✓ Applied" || echo "  ⚠ Failed to apply (is openclaw namespace created?)"
+kubectl apply -f "$SCRIPT_DIR/../kube/openclaw/ingress-citepulse.yaml" \
+    2>/dev/null && echo "  ✓ Applied" || echo "  ⚠ Failed to apply (is openclaw-citepulse namespace created?)"
+
 # ── PostgreSQL ────────────────────────────────────────────────────────────────
 echo ""
 echo "--- PostgreSQL ---"
@@ -65,8 +73,8 @@ echo "  ├──────────────────────┼
 echo "  │ Headlamp (K8s UI)    │ https://homelab-headlamp.tail55ae3f.ts.net│"
 echo "  │ Media Stack          │ https://homelab-media.tail55ae3f.ts.net   │"
 echo "  │ OpenCode Web         │ https://opencode-web.tail55ae3f.ts.net    │"
-echo "  │ OpenClaw (personal)  │ http://openclaw-personal:18789            │"
-echo "  │ OpenClaw (citepulse) │ http://openclaw-citepulse:18789           │"
+echo "  │ OpenClaw (personal)  │ https://openclaw-personal.tail55ae3f.ts.net  │"
+echo "  │ OpenClaw (citepulse) │ https://openclaw-citepulse.tail55ae3f.ts.net │"
 echo "  │ PostgreSQL           │ homelab-postgres:5432                     │"
 echo "  │ RustDesk (signaling) │ rustdesk-hbbs:21115-21118                │"
 echo "  │ RustDesk (relay)     │ rustdesk-hbbr:21117,21119                │"

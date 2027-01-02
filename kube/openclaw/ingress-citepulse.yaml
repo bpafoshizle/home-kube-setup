@@ -1,0 +1,27 @@
+---
+# Tailscale Managed Ingress for OpenClaw CitePulse (Anton) HTTPS
+# Automatically provisions a Let's Encrypt certificate and MagicDNS hostname.
+# URL: https://openclaw-citepulse.tail55ae3f.ts.net
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: openclaw-citepulse-ingress
+  namespace: openclaw-citepulse
+  annotations:
+    tailscale.com/hostname: openclaw-citepulse
+spec:
+  ingressClassName: tailscale
+  tls:
+    - hosts:
+        - openclaw-citepulse.tail55ae3f.ts.net
+  rules:
+    - host: openclaw-citepulse.tail55ae3f.ts.net
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: openclaw-citepulse-main
+                port:
+                  number: 18789
