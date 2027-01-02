@@ -186,6 +186,15 @@
       script: ./setup-scripts/00-cgroup-and-swap.sh
       when: cgroupswapoptions.rc != 0
     
+    - name: disable cloud-init manage_etc_hosts so /etc/hosts persists across reboots
+      become: true
+      ansible.builtin.shell: |
+        set -euo pipefail
+        printf 'manage_etc_hosts: false\n' > /etc/cloud/cloud.cfg.d/99-disable-manage-etc-hosts.cfg
+        [ -f /etc/cloud/cloud.cfg ] && sed -i '/^[[:space:]]*-[[:space:]]*update_etc_hosts$/d' /etc/cloud/cloud.cfg || true
+        [ -f /boot/firmware/user-data ] && sed -i 's/^manage_etc_hosts:.*/manage_etc_hosts: false/' /boot/firmware/user-data || true
+      changed_when: false
+
     # Idempotent way to build a /etc/hosts file with Ansible using your Ansible hosts inventory for a source.
     # Will include all hosts the playbook is run on.
     - name: build hosts file
