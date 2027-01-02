@@ -25,3 +25,6 @@ helm upgrade --install opencode "${CHART_DIR}" \
     --namespace opencode \
     --create-namespace \
     --values "${SCRIPT_DIR}/values.yaml"
+
+# Apply Tailscale Managed HTTPS Ingress (https://opencode-web.tail55ae3f.ts.net)
+kubectl apply -f "${SCRIPT_DIR}/opencode-ingress.yaml"

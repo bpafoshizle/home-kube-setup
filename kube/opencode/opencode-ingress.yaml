@@ -1,0 +1,27 @@
+---
+# Tailscale Managed Ingress for OpenCode Web HTTPS
+# Automatically provisions a Let's Encrypt certificate and MagicDNS hostname.
+# URL: https://opencode-web.tail55ae3f.ts.net
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: opencode-ingress
+  namespace: opencode
+  annotations:
+    tailscale.com/hostname: opencode-web
+spec:
+  ingressClassName: tailscale
+  tls:
+    - hosts:
+        - opencode-web.tail55ae3f.ts.net
+  rules:
+    - host: opencode-web.tail55ae3f.ts.net
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: opencode
+                port:
+                  number: 4096

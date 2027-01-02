@@ -222,9 +222,6 @@ app-template:
       ipFamilyPolicy: SingleStack
       ipFamilies:
         - IPv4
-      annotations:
-        tailscale.com/expose: "true"
-        tailscale.com/hostname: "opencode-web"
       ports:
         http:
           port: 4096
