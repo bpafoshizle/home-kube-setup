@@ -158,8 +158,13 @@ Tracked on `bpafoshizle/home-kube-setup`:
   - Added wired-only `eth0` netplan (`dhcp-identifier: mac`), `dtoverlay=disable-wifi`, and Ubuntu 26.04 `current/cmdline.txt` support directly into `ansible/01-kube.yml`, `ansible/config-files/etc/netplan/50-cloud-init.yaml`, and `ansible/setup-scripts/00-cgroup-and-swap.sh`.
   - Refactored `ansible/05-upgrade-ubuntu.yml` + `ansible/tasks/upgrade-ubuntu-node.yml` (`serial: 1`, idempotent release check, `/boot/firmware/*.bak` cleanup, `flash-kernel` → `piboot-try` transition, `kubernetes.list` re-enable, `conntrack` + `cri-tools` preservation, and safe iSCSI workload scaling for `obsidian-llm-wiki` on `bletchley003` and `postgresql-0` on `bletchley005`).
 - **Completed Rolling Upgrade (`bletchley002` canary → `004` → `003` → `005` → `001`):**
-  - All 7 cluster nodes (`bletchley001`–`007`) aligned on **Ubuntu 26.04.1 LTS**, kernel **`7.0-raspi`** (`7.0.0-1028-raspi` on Pi 4s, `7.0.0-1024-raspi` on Pi 5s), **`containerd://2.2.2`**, and **Kubernetes `v1.38.0`** (with `v1.38` apt sources synced and `kubelet`/`kubeadm`/`kubectl` held).
+  - All 7 cluster nodes (`bletchley001`–`007`) aligned on **Ubuntu 26.04.1 LTS**, kernel **`7.0-raspi`** (`7.0.0-1028-raspi` on all 7 nodes after enabling `resolute-updates` on `006`/`007`), **`containerd://2.2.2`**, and **Kubernetes `v1.38.0`** (with `v1.38` apt sources synced and `kubelet`/`kubeadm`/`kubectl` held).
   - Updated `ConfigMap/weekly-owner-release` in `obsidian-llm-wiki` after `bletchley003`'s post-reboot iSCSI block device swap (`sync: 8:0`, `cortex: 8:16`) so `guard.mjs` authorized startup cleanly; `postgresql-0` (`bletchley005`) and all cluster workloads verified healthy.
+
+### 2027-01-02 Tailscale HTTPS Ingress & OpenCode `v2.7.0`
+- Migrated OpenCode (`https://opencode-web.tail55ae3f.ts.net`, PR #128) and both OpenClaw instances (`https://openclaw-personal.tail55ae3f.ts.net`, `https://openclaw-citepulse.tail55ae3f.ts.net`, PR #129) from L4 Service annotations to Tailscale Managed HTTPS Ingresses.
+- Upgraded OpenCode from `:latest` (which upstream stopped updating at `1.19.6`) to pinned **`ghcr.io/anomalyco/opencode:2.7.0`** (`opencode serve --port 4096 --hostname 0.0.0.0 --cors https://opencode-web.tail55ae3f.ts.net`).
+
 
 
 

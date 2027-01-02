@@ -26,8 +26,8 @@ app-template:
         init-setup:
           image:
             repository: ghcr.io/anomalyco/opencode
-            tag: latest
-            pullPolicy: Always
+            tag: "2.7.0"
+            pullPolicy: IfNotPresent
           command:
             - sh
             - -c
@@ -120,8 +120,8 @@ app-template:
         main:
           image:
             repository: ghcr.io/anomalyco/opencode
-            tag: latest
-            pullPolicy: Always
+            tag: "2.7.0"
+            pullPolicy: IfNotPresent
           # Shell wrapper: re-install packages from PVC cache then exec opencode.
           command:
             - sh
@@ -135,7 +135,7 @@ app-template:
                 rmdir /root/.gitconfig 2>/dev/null || rm -rf /root/.gitconfig
               fi
               [ ! -L /root/.gitconfig ] && ln -sf /persistent-dotfiles/gitconfig /root/.gitconfig
-              exec opencode web --port 4096 --hostname 0.0.0.0 --mdns
+              exec opencode serve --port 4096 --hostname 0.0.0.0 --cors https://opencode-web.tail55ae3f.ts.net
           envFrom:
             - secretRef:
                 name: opencode-env-secret

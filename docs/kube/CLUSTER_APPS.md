@@ -17,7 +17,7 @@ _Last verified against live cluster: 2026-12-29._
 | **OpenClaw (Neumann — Personal)** | `openclaw` | `deploy/openclaw-main` (`ghcr.io/openclaw/openclaw:2026.12.21` + `zenika/alpine-chrome:124`) | NFS PVCs (`openclaw-data` 5Gi, `openclaw-linuxbrew` 10Gi) | LAN `192.168.0.204:18789`; Tailscale `https://openclaw-personal.tail55ae3f.ts.net` | [`kube/openclaw/`](../../kube/openclaw/), [OPENCLAW.md](OPENCLAW.md) |
 | **Signal CLI (Personal)** | `openclaw` | `deploy/signal-cli` (`bbernhard/signal-cli-rest-api:0.102`) | NFS PVC (`signal-cli-data` 2Gi) | Cluster-internal (for Neumann) | [`kube/openclaw/signal-cli-personal.yaml`](../../kube/openclaw/signal-cli-personal.yaml) |
 | **OpenClaw (Anton — CitePulse)** | `openclaw-citepulse` | `deploy/openclaw-citepulse-main` (`ghcr.io/openclaw/openclaw:2026.12.21` + `zenika/alpine-chrome:124`) | NFS PVCs (`openclaw-citepulse-data` 5Gi, `openclaw-citepulse-linuxbrew` 10Gi) | LAN `192.168.0.205:18789`; Tailscale `https://openclaw-citepulse.tail55ae3f.ts.net` | [`kube/openclaw/`](../../kube/openclaw/), [OPENCLAW.md](OPENCLAW.md) |
-| **OpenCode** | `opencode` | `deploy/opencode` (`ghcr.io/anomalyco/opencode:latest`) | NFS PVC (`opencode` 5Gi) | LAN `192.168.0.207:4096`; Tailscale `https://opencode-web.tail55ae3f.ts.net` | [`kube/opencode/`](../../kube/opencode/) |
+| **OpenCode** | `opencode` | `deploy/opencode` (`ghcr.io/anomalyco/opencode:2.7.0`) | NFS PVC (`opencode` 5Gi) | LAN `192.168.0.207:4096`; Tailscale `https://opencode-web.tail55ae3f.ts.net` | [`kube/opencode/`](../../kube/opencode/) |
 
 ### Databases & Persistence
 
