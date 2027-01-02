@@ -28,6 +28,12 @@ for (const method of ["mkdirPath", "removePath", "writePath", "writeBinaryPath",
   };
 }
 ${boundary}`],
+      ['await writeSettingsAtomically(settingsTextToCommit);\n\t\t\tawait new Promise(() => {});', `await writeSettingsAtomically(settingsTextToCommit);
+      if (process.env.CURATION_GUARD_MODE === "production") {
+        const {startAuthorityBridge} = await import("/opt/curation-guard/bridge.mjs");
+        await startAuthorityBridge(vaultPath, core.services.setting.currentSettings());
+      }
+      await new Promise(() => {});`],
     ]);
     break;
   }

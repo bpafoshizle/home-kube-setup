@@ -1,0 +1,42 @@
+name: Build llm-wiki guarded images
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  images:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Build and qualify the ARM64 pair
+        working-directory: kube/llm-wiki-curation/write-guard
+        run: |
+          set -euo pipefail
+          for runtime in Cortex LiveSync; do
+            name=$(printf '%s' "$runtime" | tr '[:upper:]' '[:lower:]')
+            docker build --platform linux/arm64 --file "$runtime.Dockerfile" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --tag "llm-wiki-$name-guard:synthetic" .
+          done
+          node verify-replication.mjs --pending-remote --production-shape
+      - name: Publish the qualified image digests
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GHCR_TOKEN
+          for name in cortex livesync; do
+            image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/llm-wiki-guard-$name"
+            docker tag "llm-wiki-$name-guard:synthetic" "$image:$GITHUB_SHA"
+            docker push "$image:$GITHUB_SHA"
+            pin=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' \
+              "$image:$GITHUB_SHA" | grep -F "$image@sha256:")
+            [[ "${pin#*@}" =~ ^sha256:[0-9a-f]{64}$ ]]
+            printf '%s\n' "$pin" >> "$GITHUB_STEP_SUMMARY"
+          done

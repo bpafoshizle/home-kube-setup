@@ -10,9 +10,13 @@ const prefix = `curation-${randomUUID().slice(0, 8)}`;
 const syncImage = 'llm-wiki-livesync-guard:synthetic';
 const cortexImage = 'llm-wiki-cortex-guard:synthetic';
 const couchImage = 'couchdb:3.5.1';
+const adminToken = 'synthetic-couchdb-admin-password-only-12345';
 const peerToken = 'synthetic-couchdb-password-only-12345';
 const runnerToken = 'synthetic-guard-credential-only-12345';
 const ordinaryToken = 'synthetic-ordinary-cortex-credential-12345';
+const productionShape = process.argv.includes('--production-shape');
+const runtime = productionShape ? ['-e', 'CURATION_GUARD_MODE=production'] : [];
+const settingsPath = productionShape ? '/data/.livesync/settings.json' : '/data/fixture-settings.json';
 const volumes = ['lock', 'vault', 'server', 'peer'];
 const containers = [];
 const notePath = 'concepts/Synthetic Hours.md';
@@ -28,7 +32,7 @@ const settings = {
   couchDB_URI: 'http://db:5984', couchDB_DBNAME: 'fixture', couchDB_USER: 'synthetic',
   couchDB_PASSWORD: peerToken, encrypt: true, passphrase: 'synthetic-end-to-end-encryption-fixture-only',
   isConfigured: true, liveSync: true, useIndexedDBAdapter: false,
-  pathNormalizationVersion: 1,
+  pathNormalizationVersion: productionShape ? 0 : 1,
   resolveConflictsByNewerFile: false, writeLogToTheFile: false,
 };
 
@@ -72,7 +76,7 @@ const mount = (name, path) => ['-v', `${prefix}-${name}:${path}`];
 const runNode = (name, script) => docker(['exec', '-i', name, 'node', '--input-type=module', '-'], script);
 const sync = (side, ...args) => {
   const entry = ['run', '--rm', '-i', '--network', prefix, '--user', '1000:1000',
-    ...mount(side, '/data'), ...mount('lock', '/write-coordination')];
+    ...mount(side, '/data'), ...mount('lock', '/write-coordination'), ...runtime];
   if (side === 'server') entry.push(...mount('vault', '/vault'));
   entry.push('--entrypoint', 'livesync-cli', syncImage);
   if (side === 'server' && args[0] !== 'init-settings') entry.push('--vault', '/vault');
@@ -81,16 +85,20 @@ const sync = (side, ...args) => {
 
 try {
   docker(['network', 'create', '--internal', prefix]);
-  for (const volume of volumes) docker(['volume', 'create', `${prefix}-${volume}`]);
+  for (const volume of volumes) {
+    const opts = volume === 'lock' && productionShape ?
+      ['--opt', 'type=tmpfs', '--opt', 'device=tmpfs', '--opt', 'o=size=1m,uid=1000,gid=1000,mode=0700'] : [];
+    docker(['volume', 'create', ...opts, `${prefix}-${volume}`]);
+  }
   docker(['run', '--rm', '--network', 'none', ...mount('lock', '/write-coordination'),
     ...mount('vault', '/vault'), ...mount('server', '/server'), ...mount('peer', '/peer'),
     '--entrypoint', '/bin/sh', syncImage, '-ec',
     'mkdir -p /vault/concepts /server/.livesync /peer/.livesync; touch /write-coordination/vault.lock; ' +
-    'printf "disposable synthetic vault\\n" > /vault/.curation-fixture; ' +
+     (productionShape ? '' : 'printf "disposable synthetic vault\\n" > /vault/.curation-fixture; ') +
     'chown -R 1000:1000 /vault /server /peer /write-coordination; chmod 0600 /write-coordination/vault.lock']);
   containers.push(`${prefix}-db`);
   docker(['run', '-d', '--name', containers.at(-1), '--network', prefix, '--network-alias', 'db',
-    '-e', 'COUCHDB_USER=synthetic', '-e', `COUCHDB_PASSWORD=${peerToken}`, couchImage]);
+    '-e', 'COUCHDB_USER=fixture-admin', '-e', `COUCHDB_PASSWORD=${adminToken}`, couchImage]);
   containers.push(`${prefix}-cortex`);
   docker(['run', '-d', '--name', containers.at(-1), '--network', prefix, '--read-only',
     ...mount('vault', '/vault'), ...mount('lock', '/write-coordination'),
@@ -98,14 +106,14 @@ try {
     '-e', 'VAULT_PATH=/vault', '-e', 'INDEX_DB_PATH=/data/index.db', '-e', 'PUBLIC_URL=http://127.0.0.1:8000',
     '-e', 'MEMORY_ENABLED=false', '-e', 'EMBEDDING_ENABLED=false', '-e', 'RERANK_MODE=none',
     '-e', 'READONLY_MODE=false', '-e', `MCP_AUTH_TOKEN=${ordinaryToken}`, '-e', `CURATION_MCP_TOKEN=${runnerToken}`,
-    '-e', 'CURATION_COUCH_SETTINGS=/data/fixture-settings.json',
+    ...(productionShape ? runtime : ['-e', `CURATION_COUCH_SETTINGS=${settingsPath}`]),
     cortexImage, 'node', 'dist/src/vault-mcp/server.js']);
 
   const prepare = `
 import assert from 'node:assert/strict';
 import {writeFileSync} from 'node:fs';
 import {setTimeout} from 'node:timers/promises';
-const auth = 'Basic ' + Buffer.from(${JSON.stringify('synthetic:' + peerToken)}).toString('base64');
+const auth = 'Basic ' + Buffer.from(${JSON.stringify('fixture-admin:' + adminToken)}).toString('base64');
 for (let i = 0; ; i++) {
   const ok = await fetch('http://db:5984/_up', {headers: {authorization: auth}}).then(r => r.ok).catch(() => false);
   if (ok) break;
@@ -116,7 +124,16 @@ for (const db of ['_users','_replicator','_global_changes','fixture']) {
   const res = await fetch('http://db:5984/' + db, {method: 'PUT', headers: {authorization: auth}});
   assert([201, 202, 412].includes(res.status), db + ' failed');
 }
-writeFileSync('/data/fixture-settings.json', ${JSON.stringify(JSON.stringify(settings))}, {mode: 0o600});
+async function put(path, body) {
+  const res = await fetch('http://db:5984/' + path, {method: 'PUT',
+    headers: {authorization: auth, 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  assert(res.ok, path + ' setup failed');
+}
+await put('_users/org.couchdb.user:synthetic', {
+  name: 'synthetic', type: 'user', roles: [], password: ${JSON.stringify(peerToken)},
+});
+await put('fixture/_security', {admins: {names: ['fixture-admin']}, members: {names: ['synthetic']}});
+${productionShape ? '' : `writeFileSync(${JSON.stringify(settingsPath)}, ${JSON.stringify(JSON.stringify(settings))}, {mode: 0o600});`}
 `;
   runNode(containers.at(-1), prepare);
 
@@ -132,6 +149,21 @@ Object.assign(settings, {
 });
 writeFileSync(path, JSON.stringify(settings));
 `);
+  }
+
+  const cortex = `${prefix}-cortex`;
+  const bridge = `${prefix}-bridge`;
+  if (productionShape) {
+    // Leave the daemon stopped for deterministic pending-edit interleavings.
+    // The final check exercises the same bridge through the daemon entry point.
+    docker(['run', '-d', '--name', bridge, '--network', prefix, '--user', '1000:1000',
+      ...mount('server', '/data'), ...mount('vault', '/vault'), ...mount('lock', '/write-coordination'),
+      ...runtime, '--entrypoint', 'node', syncImage, '--input-type=module', '-e', `
+        import {readFileSync} from 'node:fs';
+        import {startAuthorityBridge} from '/opt/curation-guard/bridge.mjs';
+        await startAuthorityBridge('/vault', JSON.parse(readFileSync(${JSON.stringify(settingsPath)})));
+      `]);
+    containers.push(bridge);
   }
 
   const rpcScript = `
@@ -168,11 +200,18 @@ const sha = (text) => createHash('sha256').update(text).digest('hex');
   sync('peer', 'sync')();
   sync('server', 'sync')();
   sync('server', 'mirror')();
-  const revision = runNode(containers.at(-1), rpcScript + `
+  let revision;
+  try {
+    revision = runNode(cortex, rpcScript + `
+    assert.deepEqual((await (await post('curation/ready')).json()).result, {ready: true});
     const bytes = await read();
     assert.equal(bytes, ${JSON.stringify(original)});
     console.log(sha(bytes));
-  `);
+    `);
+  } catch (error) {
+    if (productionShape) execFileSync('docker', ['logs', bridge], {stdio: 'inherit'});
+    throw error;
+  }
 
   sync('peer', 'put', notePath)(human);
   sync('peer', 'sync')();
@@ -195,7 +234,7 @@ const sha = (text) => createHash('sha256').update(text).digest('hex');
   const receiver = `${prefix}-receiver`;
   docker(['run', '-d', '--name', receiver, '--network', prefix, '--user', '1000:1000',
     ...mount('server', '/data'), ...mount('vault', '/vault'), ...mount('lock', '/write-coordination'),
-    '--entrypoint', 'livesync-cli', syncImage, '--vault', '/vault', 'mirror']);
+    ...runtime, '--entrypoint', 'livesync-cli', syncImage, '--vault', '/vault', 'mirror']);
   containers.push(receiver);
   try {
     runNode(receiver, `
@@ -282,18 +321,18 @@ const sha = (text) => createHash('sha256').update(text).digest('hex');
     import assert from 'node:assert/strict';
     import {readFileSync} from 'node:fs';
     import {couchAuthority} from '/opt/curation-guard/authority.mjs';
-    const api = couchAuthority(JSON.parse(readFileSync('/data/fixture-settings.json', 'utf8')));
+    const api = couchAuthority(JSON.parse(readFileSync(${JSON.stringify(settingsPath)}, 'utf8')));
     const path = process.argv[1];
     assert(await api.write(path, await api.read(path), process.argv[2]));
     process.exit(0);
   `;
-  const remoteRace = runNode(`${prefix}-cortex`, `
+  const remoteRace = runNode(productionShape ? bridge : cortex, `
     import assert from 'node:assert/strict';
     import {execFile} from 'node:child_process';
     import {readFileSync} from 'node:fs';
     import {promisify} from 'node:util';
     import {couchAuthority} from '/opt/curation-guard/authority.mjs';
-    const settings = JSON.parse(readFileSync('/data/fixture-settings.json', 'utf8'));
+    const settings = JSON.parse(readFileSync(${JSON.stringify(settingsPath)}, 'utf8'));
     const path = ${JSON.stringify(notePath)};
     const human = 'The real CouchDB interleaving preserved this edit.\\n';
     const peer = couchAuthority(settings);
@@ -340,6 +379,39 @@ const sha = (text) => createHash('sha256').update(text).digest('hex');
   `);
   console.log(remoteRace.split('\n').filter(line =>
     line.startsWith('CouchDB refused') || line.startsWith('A lost CouchDB')).join('\n'));
+
+  if (productionShape) {
+    docker(['stop', '-t', '2', bridge]);
+    const daemon = `${prefix}-daemon`;
+    docker(['run', '-d', '--name', daemon, '--network', prefix, '--user', '1000:1000', '--read-only',
+      ...mount('server', '/data'), ...mount('vault', '/vault'), ...mount('lock', '/write-coordination'),
+      ...runtime, '--entrypoint', 'livesync-cli', syncImage, '--vault', '/vault', 'daemon']);
+    containers.push(daemon);
+    try {
+      console.log(runNode(cortex, rpcScript + `
+        import {readFileSync} from 'node:fs';
+        const fixture = 'A revision published through the actual LiveSync daemon.\\n';
+        const ready = async () => (await (await post('curation/ready')).json()).result.ready;
+        for (let i = 0; !await ready() ||
+            await read() !== readFileSync('/vault/' + path, 'utf8'); i++) {
+          assert(i < 60, 'LiveSync daemon bridge or synchronization did not become ready');
+          await setTimeout(250);
+        }
+        assert.deepEqual(await write(sha(await read()), fixture), {status: 'written', sha256: sha(fixture)});
+        for (let i = 0; readFileSync('/vault/' + path, 'utf8') !== fixture; i++) {
+          assert(i < 60, 'LiveSync daemon did not materialize the guarded revision');
+          await setTimeout(250);
+        }
+        assert.equal(await read(), fixture);
+        console.log('The daemon served the private socket and materialized its guarded CouchDB write');
+      `));
+    } catch (error) {
+      execFileSync('docker', ['logs', daemon], {stdio: 'inherit'});
+      throw error;
+    }
+    docker(['stop', '-t', '12', daemon]);
+    assert.equal(docker(['inspect', '-f', '{{.State.ExitCode}}', daemon]), '0');
+  }
 } finally {
   if (containers.length) docker(['rm', '-f', ...containers]);
   for (const volume of volumes) docker(['volume', 'rm', `${prefix}-${volume}`]);

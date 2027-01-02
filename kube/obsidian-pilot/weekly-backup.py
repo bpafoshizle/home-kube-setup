@@ -335,9 +335,42 @@ class WeeklyBackup:
         demand(len(owned) <= 1)
         return owned[0] if owned else None
 
-    def check_guards(self, template):
+    def check_curation_guard(self, meta, spec, containers):
+        version = meta["annotations"].get("home-kube/curation-guard")
+        stock_image = SCOPED_BLOCK if "sync" in self.block else SCOPED_NFS
+        if version is None:
+            demand("curationGuard" not in self.config and containers["livesync"]["image"] == stock_image and
+                   not any(e["name"].startswith("CURATION_")
+                           for c in containers.values() for e in c["env"]))
+            return False
+
+        pins = self.config["curationGuard"]
+        demand(version == "v1" and self.scope == "live" and self.namespace == "obsidian-llm-wiki" and
+               not self.cortex_read_only and "sync" in self.block and
+               set(pins) == {"images", "credentialSecret", "imagePullSecrets"} and
+               spec.get("imagePullSecrets", []) == pins["imagePullSecrets"] and
+               set(pins["images"]) == APPS)
+        for name, container in containers.items():
+            demand(re.fullmatch(r"[a-z0-9._:/-]+@sha256:[a-f0-9]{64}", pins["images"][name]) and
+                   container["image"] == pins["images"][name])
+            mounts = [m for m in container["volumeMounts"] if m["name"] == "write-coordination"]
+            demand(mounts == [{"name": "write-coordination", "mountPath": "/write-coordination"}])
+            env = [{"name": "CURATION_GUARD_MODE", "value": "production"}]
+            if name == "cortex":
+                env.append({"name": "CURATION_MCP_TOKEN", "valueFrom": {"secretKeyRef": {
+                    "name": pins["credentialSecret"], "key": "runner-token",
+                }}})
+            demand([e for e in container["env"] if e["name"].startswith("CURATION_")] == env)
+        demand(containers["livesync"]["image"] != stock_image)
+        return True
+
+    def check_guards(self, template, guarded=False):
         volumes = {v["name"]: v for v in template["volumes"]}
         expected_volumes = {*SOURCES, "owner", "guard"}
+        if guarded:
+            expected_volumes.add("write-coordination")
+            demand(volumes.get("write-coordination", {}).get("emptyDir") ==
+                   {"medium": "Memory", "sizeLimit": "1Mi"})
         if self.scope == "live":
             expected_volumes.add("cortex-scratch")
             demand(volumes.get("cortex-scratch", {}).get("emptyDir") ==
@@ -375,7 +408,8 @@ class WeeklyBackup:
         spec = pod["spec"]
         demand(not spec.get("initContainers") and not spec.get("ephemeralContainers") and
                spec.get("automountServiceAccountToken") is False and
-               spec["nodeSelector"] == expected["nodeSelector"] and spec["volumes"] == expected["volumes"])
+               spec["nodeSelector"] == expected["nodeSelector"] and spec["volumes"] == expected["volumes"] and
+               spec.get("imagePullSecrets", []) == expected.get("imagePullSecrets", []))
         containers = {c["name"]: c for c in spec["containers"]}
         demand(set(containers) == APPS)
         for container in expected["containers"]:
@@ -398,8 +432,8 @@ class WeeklyBackup:
                spec["nodeSelector"] == {"kubernetes.io/arch": "arm64", "kubernetes.io/hostname": self.node})
         self.service()
         containers = {c["name"]: c for c in spec["containers"]}
-        demand(set(containers) == APPS and containers["livesync"]["image"] ==
-               (SCOPED_BLOCK if "sync" in self.block else SCOPED_NFS))
+        demand(set(containers) == APPS)
+        guarded = self.check_curation_guard(meta, spec, containers)
         auth = {e["name"]: e for e in containers["cortex"]["env"]}
         cortex_vault = [mount for mount in containers["cortex"]["volumeMounts"] if mount["mountPath"] == "/vault"]
         demand(len(cortex_vault) == 1 and cortex_vault[0]["name"] == "vault" and
@@ -412,7 +446,7 @@ class WeeklyBackup:
                containers["cortex"]["command"][:5] == ["/usr/bin/tini", "--", "node", "/guard/guard.mjs", "/guard/cortex.json"] and
                containers["cortex"]["readinessProbe"]["httpGet"]["path"] == "/healthz" and
                re.fullmatch(r".+@sha256:[a-f0-9]{64}", containers["cortex"]["image"]))
-        self.check_guards(spec)
+        self.check_guards(spec, guarded)
         self.mounts = {v["name"]: v for v in containers["livesync"]["volumeMounts"]}
         if "sync" in self.block:
             demand(self.mounts["sync"].get("subPath") == "state")
@@ -630,7 +664,9 @@ class WeeklyBackup:
                    {"PILOT_GUARD_CHILD_STARTED", "PILOT_GUARD_CAPACITY_WARNING"})
         # The token stays inside the Cortex process environment. Check its real
         # local protocol endpoint before permitting access through the Service.
-        script = (HERE / "mcp-client.mjs").read_text() + "\nconst readOnly = " + json.dumps(self.cortex_read_only) + ";\n" + """
+        guarded = self.deployment_spec["template"]["metadata"]["annotations"].get("home-kube/curation-guard") == "v1"
+        script = (HERE / "mcp-client.mjs").read_text() + "\nconst readOnly = " + json.dumps(self.cortex_read_only) + \
+            ";\nconst guarded = " + json.dumps(guarded) + ";\n" + """
         const client = await connectMcp('http://127.0.0.1:8000/mcp', process.env.MCP_AUTH_TOKEN);
         try {
           const names = new Set((await client.tools()).map(tool => tool.name));
@@ -645,11 +681,40 @@ class WeeklyBackup:
             throw new Error('WEEKLY_RESUME_REFUSED');
           }
         } finally { await client.close(); }
-        console.log(JSON.stringify({podUID: process.env.POD_UID, authenticatedMcp: true, cortexReadOnly: readOnly}));
+         const evidence = {podUID: process.env.POD_UID, authenticatedMcp: true, cortexReadOnly: readOnly};
+         if (guarded) {
+           const {setTimeout: delay} = await import('node:timers/promises');
+           const route = 'http://127.0.0.1:8000/mcp/curation';
+           const send = (method, token, url = route) => fetch(url, {
+             method: 'POST', signal: AbortSignal.timeout(20_000),
+             headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`},
+             body: JSON.stringify({jsonrpc: '2.0', id: 1, method}),
+           });
+           const token = process.env.CURATION_MCP_TOKEN;
+           const list = await send('tools/list', token);
+           const names = (await list.json()).result?.tools.map(tool => tool.name).sort();
+           if (JSON.stringify(names) !== JSON.stringify([
+             'vault_list_notes', 'vault_read_note', 'vault_write_note_if_revision',
+           ]) || (await send('tools/list', process.env.MCP_AUTH_TOKEN)).status !== 401 ||
+                 (await send('tools/list', token, 'http://127.0.0.1:8000/mcp')).status !== 401) {
+             throw new Error('WEEKLY_CURATION_GUARD_RESUME_REFUSED');
+           }
+           let ready = false;
+           for (let attempt = 0; attempt < 10 && !ready; attempt++) {
+             ready = (await (await send('curation/ready', token)).json()).result?.ready === true;
+             if (!ready) await delay(300);
+           }
+           if (!ready) throw new Error('WEEKLY_CURATION_GUARD_RESUME_REFUSED');
+           evidence.curationGuardReady = true;
+         }
+         console.log(JSON.stringify(evidence));
         """
         result = json.loads(command(self.kube + ["-n", self.namespace, "exec", "-i", name, "-c", "cortex",
                                                 "--", "node", "--input-type=module"], script))
-        demand(result == {"podUID": uid(pod), "authenticatedMcp": True, "cortexReadOnly": self.cortex_read_only})
+        expected = {"podUID": uid(pod), "authenticatedMcp": True, "cortexReadOnly": self.cortex_read_only}
+        if guarded:
+            expected["curationGuardReady"] = True
+        demand(result == expected)
         return {**result, "blockDevices": proof["blockDevices"]}
 
     def service_ready(self, pod_uid):

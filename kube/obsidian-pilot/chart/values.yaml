@@ -8,6 +8,12 @@ accessHold: false
 weeklyBackupOptIn: false
 # Live enrollment is explicit and requires the reviewed dual-ext4 layout.
 weeklyBackupScope: synthetic
+curationGuard:
+  enabled: false
+  livesyncImage: ''
+  cortexImage: ''
+  credentialSecret: ''
+  imagePullSecret: ''
 recoveryProofConfigMap: ''
 vaultId: ''
 ownerNode: ''
